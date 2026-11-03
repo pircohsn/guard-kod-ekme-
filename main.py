@@ -24,9 +24,12 @@ APP_ID = "12210"
 URUN_ID = os.environ.get("URUN_ID", "12")
 BASE_URL = "https://paylasimlihesap.com/api"
 LOGIN_URL = "https://paylasimlihesap.com/"
-
-# SENİN BULDUĞUN SITEKEY
 TURNSTILE_SITEKEY = "0x4AAAAAACerp2EXb9B5yC55" 
+
+# Eğer Peak API anahtarı yoksa hata ver
+if not PEAK_API_KEY:
+    print("❌ HATA: PEAK_API_KEY bulunamadı! Lütfen GitHub Secrets'a ekleyin.")
+    exit(1)
 
 def send_to_lovable(payload):
     if not WEBHOOK_URL or not WEBHOOK_SECRET:
@@ -48,20 +51,19 @@ def send_to_lovable(payload):
 def plan_a_get_cookie():
     print("🔄 PLAN A: Selenium'suz çerez alınıyor...")
     try:
-        with Peak(PEAK_API_KEY) as client:
+        # Peak API anahtarını buraya doğrudan veriyoruz
+        with Peak(api_key=PEAK_API_KEY) as client:
             res = client.solve_turnstile(url=LOGIN_URL, sitekey=TURNSTILE_SITEKEY)
             token = res['token']
             
         login_data = {"username": USERNAME, "password": PASSWORD, "remember": True, "turnstile": token}
-        
-        # Dosyandan aldığımız gerçek login adresi
         r = requests.post(f"{BASE_URL}/auth/login", json=login_data, verify=False)
         
         if r.status_code == 200:
             print("✅ PLAN A BAŞARILI!")
             return "; ".join([f"{k}={v}" for k, v in r.cookies.get_dict().items()])
         else:
-            print(f"❌ PLAN A Başarısız (IP Engeli olabilir). Kod: {r.status_code} - {r.text[:100]}")
+            print(f"❌ PLAN A Başarısız. Kod: {r.status_code} - {r.text[:100]}")
             return None
     except Exception as e:
         print(f"❌ PLAN A Hatası: {e}")
@@ -82,14 +84,13 @@ def plan_b_get_cookie():
         driver.get(LOGIN_URL)
         time.sleep(3)
         
-        with Peak(PEAK_API_KEY) as client:
+        # Peak API anahtarını buraya doğrudan veriyoruz
+        with Peak(api_key=PEAK_API_KEY) as client:
             res = client.solve_turnstile(url=LOGIN_URL, sitekey=TURNSTILE_SITEKEY)
             token = res['token']
             
-        # Token'ı gizli input'a yaz
         driver.execute_script(f"document.querySelector('[name=\"cf-turnstile-response\"]').value = '{token}';")
         
-        # Formu doldur (Sitenin yapısına göre input name'lerini değiştirmen gerekebilir)
         try:
             driver.find_element(By.NAME, "username").send_keys(USERNAME)
             driver.find_element(By.NAME, "password").send_keys(PASSWORD)
@@ -126,10 +127,8 @@ def main():
     if r_account.status_code in [401, 403]:
         print("⚠️ Çerez ölmüş! Otomatik yenileme başlıyor...")
         
-        # Plan A'yı Dene
         new_cookie = plan_a_get_cookie()
         
-        # Plan A başarısız olursa Plan B'yi Dene
         if not new_cookie:
             new_cookie = plan_b_get_cookie()
             
