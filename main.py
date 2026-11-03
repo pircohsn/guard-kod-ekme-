@@ -15,13 +15,11 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 # ==========================================
 COOKIE_STRING = os.environ.get("PAYLASIMLI_COOKIE")
 WEBHOOK_URL = os.environ.get("WEBHOOK_URL")
-WEBHOOK_SECRET = os.environ.get("WEBHOOK_AL_SECRET")
 PEAK_API_KEY = os.environ.get("PEAK_API_KEY")
 USERNAME = os.environ.get("PAYLASIMLI_USER")
 PASSWORD = os.environ.get("PAYLASIMLI_PASS")
 
 # Lovable'dan veya GitHub'dan gelen değerler. 
-# GitHub'dan değer gelmezse varsayılan olarak RDR2 (1174180) ve Ürün 12 kullanılır.
 APP_ID = os.environ.get("APP_ID", "1174180") 
 URUN_ID = os.environ.get("URUN_ID", "12")   
 
@@ -30,10 +28,13 @@ LOGIN_URL = "https://paylasimlihesap.com/"
 TURNSTILE_SITEKEY = "0x4AAAAAACerp2EXb9B5yC55" 
 
 def send_to_lovable(payload):
-    if not WEBHOOK_URL or not WEBHOOK_SECRET:
-        print("⚠️ Webhook URL veya Secret eksik!")
+    if not WEBHOOK_URL:
+        print("⚠️ Webhook URL eksik!")
         return
-    headers = {"Content-Type": "application/json", "x-webhook-secret": WEBHOOK_SECRET}
+    
+    # Şifre (x-webhook-secret) kaldırıldı!
+    headers = {"Content-Type": "application/json"}
+    
     try:
         r = requests.post(WEBHOOK_URL, json=payload, headers=headers, timeout=10)
         if r.status_code in [200, 201, 204]:
