@@ -31,7 +31,6 @@ jobs:
         PAYLASIMLI_COOKIE: ${{ secrets.PAYLASIMLI_COOKIE }}
         WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
         WEBHOOK_AL_SECRET: ${{ secrets.WEBHOOK_AL_SECRET }}
-        # Lovable'dan gelen urun_id'yi koda aktariyoruz
         URUN_ID: ${{ github.event.inputs.urun_id || secrets.URUN_ID || '12' }}
         APP_ID: "12210"
       run: python main.py
