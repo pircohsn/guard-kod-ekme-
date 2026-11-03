@@ -1,14 +1,9 @@
 name: Get Steam Guard Code
 
 on:
-  workflow_dispatch:
-    inputs:
-      urun_id:
-        description: 'Kod alinacak oyunun urun IDsi'
-        required: true
-        type: string
+  workflow_dispatch: # Sadece manuel test butonu (ID sormaz)
   schedule:
-    - cron: '*/15 * * * *' 
+    - cron: '*/15 * * * *' # Her 15 dakikada bir arka planda çalışır
 
 jobs:
   fetch_code:
@@ -31,6 +26,7 @@ jobs:
         PAYLASIMLI_COOKIE: ${{ secrets.PAYLASIMLI_COOKIE }}
         WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
         WEBHOOK_AL_SECRET: ${{ secrets.WEBHOOK_AL_SECRET }}
-        URUN_ID: ${{ github.event.inputs.urun_id || secrets.URUN_ID || '12' }}
-        APP_ID: "12210"
+        # Lovable API üzerinden tetiklendiğinde gelen urun_id'yi alır
+        URUN_ID: ${{ github.event.client_payload.urun_id || '12' }}
+        APP_ID: "12210" # Paylasimlihesap.com'daki oyun ID'si
       run: python main.py
