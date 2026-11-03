@@ -1,9 +1,16 @@
 name: Get Steam Guard Code
 
 on:
-  workflow_dispatch: # Manuel test butonu
+  workflow_dispatch:
+    inputs:
+      urun_id:
+        description: 'Ürün ID'
+        required: false
+      app_id:
+        description: 'Steam App ID'
+        required: false
   schedule:
-    - cron: '*/15 * * * *' # Her 15 dakikada bir otomatik çalışır
+    - cron: '*/15 * * * *' 
 
 jobs:
   fetch_code:
@@ -23,20 +30,13 @@ jobs:
 
     - name: Scripti Calistir
       env:
-        # Tüm gizli bilgileri GitHub Secrets'tan Python koduna aktarıyoruz
         PAYLASIMLI_COOKIE: ${{ secrets.PAYLASIMLI_COOKIE }}
         WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
         WEBHOOK_AL_SECRET: ${{ secrets.WEBHOOK_AL_SECRET }}
         PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
         PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
         PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
-        URUN_ID: ${{ github.event.client_payload.urun_id || '12' }}
-        APP_ID: "12210"
+        # Lovable'dan gelen dinamik değerler
+        URUN_ID: ${{ github.event.inputs.urun_id || github.event.client_payload.urun_id || '12' }}
+        APP_ID: ${{ github.event.inputs.app_id || github.event.client_payload.app_id || '12210' }}
       run: python main.py
-    - name: Hata Ekran Goruntusunu Yukle
-      if: always() # Hata olsa da olmasa da çalıştır (Görmek için)
-      uses: actions/upload-artifact@v4
-      with:
-        name: hata-ekrani
-        path: "*.png"
-        if-no-files-found: ignore
