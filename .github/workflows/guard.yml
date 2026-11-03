@@ -4,11 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       urun_id:
-        description: 'Ürün ID'
+        description: 'Urun ID'
         required: false
+        default: '12'
       app_id:
         description: 'Steam App ID'
         required: false
+        default: '12210'
   schedule:
     - cron: '*/15 * * * *' 
 
@@ -37,6 +39,6 @@ jobs:
         PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
         PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
         # Lovable'dan gelen dinamik değerler
-        URUN_ID: ${{ github.event.inputs.urun_id || github.event.client_payload.urun_id || '12' }}
-        APP_ID: ${{ github.event.inputs.app_id || github.event.client_payload.app_id || '12210' }}
+        URUN_ID: ${{ github.event.inputs.urun_id || '12' }}
+        APP_ID: ${{ github.event.inputs.app_id || '12210' }}
       run: python main.py
