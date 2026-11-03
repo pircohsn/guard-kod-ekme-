@@ -26,11 +26,6 @@ BASE_URL = "https://paylasimlihesap.com/api"
 LOGIN_URL = "https://paylasimlihesap.com/"
 TURNSTILE_SITEKEY = "0x4AAAAAACerp2EXb9B5yC55" 
 
-# Eğer Peak API anahtarı yoksa hata ver
-if not PEAK_API_KEY:
-    print("❌ HATA: PEAK_API_KEY bulunamadı! Lütfen GitHub Secrets'a ekleyin.")
-    exit(1)
-
 def send_to_lovable(payload):
     if not WEBHOOK_URL or not WEBHOOK_SECRET:
         print("⚠️ Webhook URL veya Secret eksik!")
@@ -51,7 +46,6 @@ def send_to_lovable(payload):
 def plan_a_get_cookie():
     print("🔄 PLAN A: Selenium'suz çerez alınıyor...")
     try:
-        # Peak API anahtarını buraya doğrudan veriyoruz
         with Peak(api_key=PEAK_API_KEY) as client:
             res = client.solve_turnstile(url=LOGIN_URL, sitekey=TURNSTILE_SITEKEY)
             token = res['token']
@@ -78,34 +72,70 @@ def plan_b_get_cookie():
     opts.add_argument("--headless=new")
     opts.add_argument("--no-sandbox")
     opts.add_argument("--disable-dev-shm-usage")
+    opts.add_argument("--window-size=1920,1080")
     
     driver = webdriver.Chrome(options=opts)
     try:
         driver.get(LOGIN_URL)
-        time.sleep(3)
+        time.sleep(5) # Sitenin ve Cloudflare'in yüklenmesi için daha uzun bekle
         
-        # Peak API anahtarını buraya doğrudan veriyoruz
+        # Peak API'den token al
         with Peak(api_key=PEAK_API_KEY) as client:
             res = client.solve_turnstile(url=LOGIN_URL, sitekey=TURNSTILE_SITEKEY)
             token = res['token']
+            print("✅ Peak API Token Alındı.")
             
-        driver.execute_script(f"document.querySelector('[name=\"cf-turnstile-response\"]').value = '{token}';")
+        # Token'ı gizli input'a enjekte et
+        driver.execute_script(f"""
+            let input = document.querySelector('[name="cf-turnstile-response"]');
+            if(input) {{ input.value = '{token}'; }}
+        """)
         
+        print("Form doldurulmaya çalışılıyor...")
         try:
-            driver.find_element(By.NAME, "username").send_keys(USERNAME)
-            driver.find_element(By.NAME, "password").send_keys(PASSWORD)
-            driver.find_element(By.CSS_SELECTOR, "button[type='submit']").click()
-        except Exception as e:
-            print(f"⚠️ Form elemanları bulunamadı: {e}")
-            return None
+            # Form elemanlarını bul (Name ile)
+            username_input = driver.find_element(By.NAME, "username")
+            password_input = driver.find_element(By.NAME, "password")
+        except:
+            try:
+                # Bulunamazsa Type ile dene
+                username_input = driver.find_element(By.CSS_SELECTOR, "input[type='text']")
+                password_input = driver.find_element(By.CSS_SELECTOR, "input[type='password']")
+            except:
+                print("❌ Form elemanları (input) sayfada bulunamadı.")
+                driver.save_screenshot("hata_form.png")
+                return None
             
-        time.sleep(5)
+        # Elementlerin görünür ve tıklanabilir olduğundan emin olmak için JS ile odaklan
+        driver.execute_script("arguments[0].scrollIntoView(true);", username_input)
+        time.sleep(1)
+        
+        username_input.send_keys(USERNAME)
+        password_input.send_keys(PASSWORD)
+        
+        # Giriş butonuna bas (Farklı seçiciler)
+        try:
+            submit_btn = driver.find_element(By.CSS_SELECTOR, "button[type='submit']")
+        except:
+            submit_btn = driver.find_element(By.XPATH, "//button[contains(text(), 'Giriş')]")
+            
+        driver.execute_script("arguments[0].click();", submit_btn)
+        
+        time.sleep(6) # Giriş işleminin ve yönlendirmenin bitmesini bekle
         
         cookies = driver.get_cookies()
+        if not cookies:
+            print("⚠️ Çerez alınamadı, giriş başarısız olmuş olabilir.")
+            driver.save_screenshot("hata_giris.png")
+            return None
+            
         print("✅ PLAN B BAŞARILI!")
         return "; ".join([f"{c['name']}={c['value']}" for c in cookies])
     except Exception as e:
         print(f"❌ PLAN B Hatası: {e}")
+        # Hata anında ekran görüntüsü al (Hata ayıklama için)
+        driver.save_screenshot("hata_ekrani.png")
+        print("📸 Hata anı 'hata_ekrani.png' olarak kaydedildi.")
         return None
     finally:
         driver.quit()
