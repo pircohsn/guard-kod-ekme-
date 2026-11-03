@@ -1,9 +1,13 @@
 name: Get Steam Guard Code
 
 on:
-  workflow_dispatch: # İstediğin zaman manuel test edebilmen için buton
+  workflow_dispatch:
+    inputs:
+      urun_id:
+        description: 'Kod alinacak oyunun urun IDsi'
+        required: true
+        type: string
   schedule:
-    # Her 15 dakikada bir otomatik çalışır
     - cron: '*/15 * * * *' 
 
 jobs:
@@ -24,10 +28,10 @@ jobs:
 
     - name: Scripti Calistir
       env:
-        # Buradaki değerler GitHub'daki "Secrets" kısmından otomatik çekilir
         PAYLASIMLI_COOKIE: ${{ secrets.PAYLASIMLI_COOKIE }}
         WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
         WEBHOOK_AL_SECRET: ${{ secrets.WEBHOOK_AL_SECRET }}
+        # Lovable'dan gelen urun_id'yi koda aktariyoruz
+        URUN_ID: ${{ github.event.inputs.urun_id || secrets.URUN_ID || '12' }}
         APP_ID: "12210"
-        URUN_ID: "12"
       run: python main.py
