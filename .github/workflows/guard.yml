@@ -23,11 +23,13 @@ jobs:
 
     - name: Scripti Calistir
       env:
-        # GitHub Secrets'tan gelen gizli bilgiler
+        # Tüm gizli bilgileri GitHub Secrets'tan Python koduna aktarıyoruz
         PAYLASIMLI_COOKIE: ${{ secrets.PAYLASIMLI_COOKIE }}
         WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
         WEBHOOK_AL_SECRET: ${{ secrets.WEBHOOK_AL_SECRET }}
-        # Lovable butona basıldığında gönderirse alır, göndermezse 12 kabul eder
+        PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
+        PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
+        PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
         URUN_ID: ${{ github.event.client_payload.urun_id || '12' }}
         APP_ID: "12210"
       run: python main.py
