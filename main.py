@@ -64,7 +64,7 @@ def plan_a_get_cookie():
         return None
 
 # ==========================================
-# PLAN B: Selenium ile (Garantili Yol)
+# PLAN B: Selenium ile (JavaScript Destekli)
 # ==========================================
 def plan_b_get_cookie():
     print("🔄 PLAN B: Selenium ile çerez alınıyor...")
@@ -77,65 +77,73 @@ def plan_b_get_cookie():
     driver = webdriver.Chrome(options=opts)
     try:
         driver.get(LOGIN_URL)
-        time.sleep(5) # Sitenin ve Cloudflare'in yüklenmesi için daha uzun bekle
+        time.sleep(6) 
         
-        # Peak API'den token al
         with Peak(api_key=PEAK_API_KEY) as client:
             res = client.solve_turnstile(url=LOGIN_URL, sitekey=TURNSTILE_SITEKEY)
             token = res['token']
             print("✅ Peak API Token Alındı.")
             
-        # Token'ı gizli input'a enjekte et
-        driver.execute_script(f"""
-            let input = document.querySelector('[name="cf-turnstile-response"]');
-            if(input) {{ input.value = '{token}'; }}
-        """)
-        
-        print("Form doldurulmaya çalışılıyor...")
+        print("Form JavaScript ile dolduruluyor...")
         try:
-            # Form elemanlarını bul (Name ile)
-            username_input = driver.find_element(By.NAME, "username")
-            password_input = driver.find_element(By.NAME, "password")
-        except:
-            try:
-                # Bulunamazsa Type ile dene
-                username_input = driver.find_element(By.CSS_SELECTOR, "input[type='text']")
-                password_input = driver.find_element(By.CSS_SELECTOR, "input[type='password']")
-            except:
-                print("❌ Form elemanları (input) sayfada bulunamadı.")
-                driver.save_screenshot("hata_form.png")
-                return None
+            # Username doldur
+            driver.execute_script("""
+                let userInput = document.querySelector('input[name="username"]') || document.querySelector('input[type="text"]');
+                if(userInput) {
+                    userInput.value = arguments[0];
+                    userInput.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+            """, USERNAME)
             
-        # Elementlerin görünür ve tıklanabilir olduğundan emin olmak için JS ile odaklan
-        driver.execute_script("arguments[0].scrollIntoView(true);", username_input)
-        time.sleep(1)
-        
-        username_input.send_keys(USERNAME)
-        password_input.send_keys(PASSWORD)
-        
-        # Giriş butonuna bas (Farklı seçiciler)
-        try:
-            submit_btn = driver.find_element(By.CSS_SELECTOR, "button[type='submit']")
-        except:
-            submit_btn = driver.find_element(By.XPATH, "//button[contains(text(), 'Giriş')]")
+            # Password doldur
+            driver.execute_script("""
+                let passInput = document.querySelector('input[name="password"]') || document.querySelector('input[type="password"]');
+                if(passInput) {
+                    passInput.value = arguments[0];
+                    passInput.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+            """, PASSWORD)
             
-        driver.execute_script("arguments[0].click();", submit_btn)
+            # Turnstile Token doldur
+            driver.execute_script(f"""
+                let tokenInput = document.querySelector('[name="cf-turnstile-response"]');
+                if(tokenInput) tokenInput.value = '{token}';
+            """)
+            
+            # Butona bas
+            driver.execute_script("""
+                let btn = document.querySelector('button[type="submit"]');
+                if(btn) {
+                    btn.click();
+                } else {
+                    let form = document.querySelector('form');
+                    if(form) form.submit();
+                }
+            """)
+            print("✅ Giriş butonuna basıldı.")
+            
+        except Exception as js_error:
+            print(f"❌ JavaScript ile form doldurulamadı: {js_error}")
+            with open("hata_sayfa.html", "w", encoding="utf-8") as f:
+                f.write(driver.page_source)
+            driver.save_screenshot("hata_ekrani.png")
+            return None
         
-        time.sleep(6) # Giriş işleminin ve yönlendirmenin bitmesini bekle
+        time.sleep(8) 
         
         cookies = driver.get_cookies()
         if not cookies:
-            print("⚠️ Çerez alınamadı, giriş başarısız olmuş olabilir.")
-            driver.save_screenshot("hata_giris.png")
+            print("⚠️ Çerez alınamadı (Giriş başarısız).")
+            with open("hata_sayfa.html", "w", encoding="utf-8") as f:
+                f.write(driver.page_source)
+            driver.save_screenshot("hata_ekrani.png")
             return None
             
         print("✅ PLAN B BAŞARILI!")
         return "; ".join([f"{c['name']}={c['value']}" for c in cookies])
     except Exception as e:
         print(f"❌ PLAN B Hatası: {e}")
-        # Hata anında ekran görüntüsü al (Hata ayıklama için)
         driver.save_screenshot("hata_ekrani.png")
-        print("📸 Hata anı 'hata_ekrani.png' olarak kaydedildi.")
         return None
     finally:
         driver.quit()
