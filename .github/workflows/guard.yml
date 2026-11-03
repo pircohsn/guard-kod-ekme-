@@ -1,9 +1,7 @@
 name: Get Steam Guard Code
 
 on:
-  workflow_dispatch:
-  schedule:
-    - cron: '*/15 * * * *' 
+  workflow_dispatch: # Sadece manuel veya dışarıdan tetiklenince çalışır (Cron silindi)
 
 jobs:
   fetch_code:
