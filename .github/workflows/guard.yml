@@ -1,7 +1,16 @@
 name: Get Steam Guard Code
 
 on:
-  workflow_dispatch: # Manuel test için (Kutusuz, direkt çalışır)
+  workflow_dispatch:
+    inputs:
+      urun_id:
+        description: 'Urun ID (Lovable\'dan gelir)'
+        required: false
+        default: '12'
+      app_id:
+        description: 'Steam App ID (Lovable\'dan gelir)'
+        required: false
+        default: '1174180' # Varsayılan olarak RDR2 test edilsin
   schedule:
     - cron: '*/15 * * * *' 
 
@@ -29,7 +38,7 @@ jobs:
         PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
         PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
         PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
-        # Lovable'dan gelen dinamik değerler (Github manuel çalıştırılırsa varsayılan değerleri alır)
+        # Lovable'dan gelen dinamik değerler
         URUN_ID: ${{ github.event.inputs.urun_id || '12' }}
-        APP_ID: ${{ github.event.inputs.app_id || '12210' }}
+        APP_ID: ${{ github.event.inputs.app_id || '1174180' }}
       run: python main.py
