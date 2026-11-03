@@ -7,7 +7,6 @@ from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.chrome.options import Options
 from peak import Peak
-from supabase import create_client, Client
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -19,12 +18,11 @@ PEAK_API_KEY = os.environ.get("PEAK_API_KEY")
 USERNAME = os.environ.get("PAYLASIMLI_USER")
 PASSWORD = os.environ.get("PAYLASIMLI_PASS")
 
-# SUPABASE BAĞLANTI BİLGİLERİ (Senin verdiğin)
-SUPABASE_URL = "https://dcmqudwbotykavwfoemj.supabase.co/"
-SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRjbXF1ZHdib3R5a2F2d2ZvZW1qIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5MTI4MTY4NCwiZXhwIjoyMTA2ODU3Njg0fQ.2-W9RTGsjJ46ucXQPnyHj6OMCmPQMsWAWrdOUH2Q_s8"
-supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+# Supabase Edge Function URL'si (Kendi URL'nle değiştir)
+SUPABASE_FUNCTION_URL = "https://dcmqudwbotykavwfoemj.supabase.co/functions/v1/webhook-al"
+SUPABASE_SERVICE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRjbXF1ZHdib3R5a2F2d2ZvZW1qIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5MTI4MTY4NCwiZXhwIjoyMTA2ODU3Njg0fQ.2-W9RTGsjJ46ucXQPnyHj6OMCmPQMsWAWrdOUH2Q_s8"
 
-# Oyun ID'leri
+# Test için sabit değerler (Dinamik yapmak istersen burayı değiştireceğiz)
 APP_ID = os.environ.get("APP_ID", "1174180") 
 URUN_ID = os.environ.get("URUN_ID", "12")   
 
@@ -32,30 +30,19 @@ BASE_URL = "https://paylasimlihesap.com/api"
 LOGIN_URL = "https://paylasimlihesap.com/"
 TURNSTILE_SITEKEY = "0x4AAAAAACerp2EXb9B5yC55" 
 
-def save_to_supabase(code_data):
-    """Veriyi doğrudan Supabase veritabanına yazar."""
+def send_to_supabase(payload):
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}"
+    }
     try:
-        # Lovable'ın veritabanında kullandığı 'ayarlar' tablosuna yazıyoruz
-        # anahtar: webhookKodAnahtari(urun_id) -> örn: "kod_12"
-        anahtar = f"kod_{URUN_ID}"
-        
-        veri = {
-            "code": code_data.get("code"),
-            "remaining_time": code_data.get("remaining"),
-            "usage": code_data.get("usage", {})
-        }
-        
-        # Upsert (Varsa güncelle, yoksa ekle)
-        response = supabase.table("ayarlar").upsert(
-            {"anahtar": anahtar, "deger": veri}, 
-            on_conflict="anahtar"
-        ).execute()
-        
-        print("✅ Veri doğrudan Supabase'e başarıyla kaydedildi.")
-        return True
+        r = requests.post(SUPABASE_FUNCTION_URL, json=payload, headers=headers, timeout=10)
+        if r.status_code in [200, 201]:
+            print("✅ Kod Supabase veritabanına başarıyla yazıldı.")
+        else:
+            print(f"❌ Supabase hatası: HTTP {r.status_code} - {r.text}")
     except Exception as e:
-        print(f"❌ Supabase Kayıt Hatası: {e}")
-        return False
+        print(f"❌ Supabase bağlantı hatası: {e}")
 
 def main():
     global COOKIE_STRING
@@ -142,7 +129,13 @@ def main():
             
             if code_data and code_data.get("code"):
                 print(f"🎉 KOD ALINDI: {code_data.get('code')}")
-                save_to_supabase(code_data) # DİREKT VERİTABANINA YAZ
+                payload = {
+                    "urun_id": int(URUN_ID),
+                    "code": code_data.get("code"),
+                    "remaining_time": code_data.get("remaining"),
+                    "usage": code_data.get("usage", {})
+                }
+                send_to_supabase(payload)
             else:
                 print(f"❌ Kod alınamadı veya veri boş döndü. Gelen veri: {code_data}")
                 
@@ -159,7 +152,13 @@ def main():
     if r_code.status_code == 200:
         code_data = r_code.json()
         print(f"🎉 KOD ALINDI: {code_data.get('code')}")
-        save_to_supabase(code_data) # DİREKT VERİTABANINA YAZ
+        payload = {
+            "urun_id": int(URUN_ID),
+            "code": code_data.get("code"),
+            "remaining_time": code_data.get("remaining"),
+            "usage": code_data.get("usage", {})
+        }
+        send_to_supabase(payload)
     else:
         print(f"❌ Kod alınamadı: {r_code.status_code}")
 
