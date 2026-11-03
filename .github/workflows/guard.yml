@@ -4,9 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       urun_id:
-        description: Site ürün ID
+        description: 'Ürün ID'
         required: true
-        type: string
+      platform:
+        description: 'Platform (steam, rockstar, ea vb.)'
+        required: true
+        default: 'steam'
 
 jobs:
   fetch_code:
@@ -30,7 +33,10 @@ jobs:
         PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
         PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
         PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
-        SUPABASE_URL: https://dcmqudwbotykavwfoemj.supabase.co
+        # Supabase'e veri yazmak için gerekli (Edge Function için)
+        SUPABASE_FUNCTION_URL: "https://dcmqudwbotykavwfoemj.supabase.co/functions/v1/webhook-al"
         SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-        URUN_ID: ${{ inputs.urun_id }}
+        # Dışarıdan gelen değerler
+        APP_ID: ${{ github.event.inputs.urun_id }}
+        PLATFORM: ${{ github.event.inputs.platform }}
       run: python main.py
