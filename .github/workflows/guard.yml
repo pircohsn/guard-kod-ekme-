@@ -1,7 +1,16 @@
 name: Get Steam Guard Code
 
 on:
-  workflow_dispatch: # Sadece manuel veya dışarıdan tetiklenince çalışır (Cron silindi)
+  workflow_dispatch:
+    inputs:
+      urun_id:
+        description: Site ürün ID
+        required: true
+        type: string
+      app_id:
+        description: Steam App ID
+        required: true
+        type: string
 
 jobs:
   fetch_code:
@@ -25,6 +34,7 @@ jobs:
         PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
         PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
         PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
-        URUN_ID: '12'
-        APP_ID: '1174180'
+        SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        URUN_ID: ${{ inputs.urun_id }}
+        APP_ID: ${{ inputs.app_id }}
       run: python main.py
