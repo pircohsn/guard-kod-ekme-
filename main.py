@@ -20,7 +20,8 @@ PEAK_API_KEY = os.environ.get("PEAK_API_KEY")
 USERNAME = os.environ.get("PAYLASIMLI_USER")
 PASSWORD = os.environ.get("PAYLASIMLI_PASS")
 
-# Varsayılan Oyun ID'si: Red Dead Redemption 2 (1174180)
+# Lovable'dan veya GitHub'dan gelen değerler. 
+# GitHub'dan değer gelmezse varsayılan olarak RDR2 (1174180) ve Ürün 12 kullanılır.
 APP_ID = os.environ.get("APP_ID", "1174180") 
 URUN_ID = os.environ.get("URUN_ID", "12")   
 
