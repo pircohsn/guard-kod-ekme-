@@ -11,7 +11,7 @@ from peak import Peak
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 # ==========================================
-# ÇEVRESEL DEĞİŞKENLER (Dinamik)
+# ÇEVRESEL DEĞİŞKENLER (GitHub Secrets)
 # ==========================================
 COOKIE_STRING = os.environ.get("PAYLASIMLI_COOKIE")
 WEBHOOK_URL = os.environ.get("WEBHOOK_URL")
@@ -20,9 +20,9 @@ PEAK_API_KEY = os.environ.get("PEAK_API_KEY")
 USERNAME = os.environ.get("PAYLASIMLI_USER")
 PASSWORD = os.environ.get("PAYLASIMLI_PASS")
 
-# Lovable'dan gelen dinamik ID'ler (Eğer gelmezse varsayılan değerler)
-APP_ID = os.environ.get("APP_ID", "12210")  # Örn: ETS 2
-URUN_ID = os.environ.get("URUN_ID", "12")   # Lovable'daki ürün ID
+# Varsayılan Oyun ID'si: Red Dead Redemption 2 (1174180)
+APP_ID = os.environ.get("APP_ID", "1174180") 
+URUN_ID = os.environ.get("URUN_ID", "12")   
 
 BASE_URL = "https://paylasimlihesap.com/api"
 LOGIN_URL = "https://paylasimlihesap.com/"
@@ -135,7 +135,7 @@ def main():
                 }
                 send_to_lovable(payload)
             else:
-                print("❌ Kod alınamadı veya veri boş döndü.")
+                print(f"❌ Kod alınamadı veya veri boş döndü. Gelen veri: {code_data}")
                 send_to_lovable({"urun_id": int(URUN_ID), "error": "Kod verisi boş."})
                 
         except Exception as e:
