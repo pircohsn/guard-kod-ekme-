@@ -33,3 +33,10 @@ jobs:
         URUN_ID: ${{ github.event.client_payload.urun_id || '12' }}
         APP_ID: "12210"
       run: python main.py
+    - name: Hata Ekran Goruntusunu Yukle
+      if: always() # Hata olsa da olmasa da çalıştır (Görmek için)
+      uses: actions/upload-artifact@v4
+      with:
+        name: hata-ekrani
+        path: "*.png"
+        if-no-files-found: ignore
