@@ -7,10 +7,6 @@ on:
         description: Site ürün ID
         required: true
         type: string
-      app_id:
-        description: Steam App ID
-        required: true
-        type: string
 
 jobs:
   fetch_code:
@@ -34,7 +30,7 @@ jobs:
         PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
         PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
         PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
+        SUPABASE_URL: https://dcmqudwbotykavwfoemj.supabase.co
         SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         URUN_ID: ${{ inputs.urun_id }}
-        APP_ID: ${{ inputs.app_id }}
       run: python main.py
