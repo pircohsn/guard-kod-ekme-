@@ -12,27 +12,22 @@ on:
         required: false
         default: '1174180'
       platform:
-        description: 'Platform'
+        description: 'Platform (steam / rockstar / ea / epic / ubisoft / microsoft)'
         required: false
         default: 'steam'
 
 jobs:
   fetch_code:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-
+    timeout-minutes: 5
     steps:
-      - name: Repoyu Cek
-        uses: actions/checkout@v4
-
-      - name: Python 3.11 Kur
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-
-      - name: Kutuphaneleri Yukle
-        run: pip install -r requirements.txt
-
+      - name: Paketleri Kur
+        run: |
+          pip install requests urllib3 selenium peak-client
       - name: Kodu al ve siteye gonder
         env:
           PAYLASIMLI_COOKIE: ${{ secrets.PAYLASIMLI_COOKIE }}
