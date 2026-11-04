@@ -1,86 +1,116 @@
-"""Paylaşımlı hesap guard kodunu çeker ve doğrudan Supabase veritabanına yazar."""
-import os, re, sys, requests
+"""Selenium ile siteye giriş yapıp guard kodunu çeker ve Supabase'e yazar."""
+import os, sys, time, requests
+from selenium import webdriver
+from selenium.webdriver.common.by import By
+from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
 
-# SADECE İSTEDİĞİN GİBİ ANA ADRES
+# ==========================================
+# AYARLAR
+# ==========================================
 BASE = "https://paylasimlihesap.com/"
-UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+USER = os.environ.get("PAYLASIMLI_USER")
+PASS = os.environ.get("PAYLASIMLI_PASS")
+FINGERPRINT = os.environ.get("PAYLASIMLI_FINGERPRINT", "")
 
-raw_urun_id = os.environ.get("URUN_ID", "12").strip()
-urun_id = int(raw_urun_id) if raw_urun_id.isdigit() else 12
-appid = os.environ.get("APP_ID", "1174180").strip()
-platform = os.environ.get("PLATFORM", "steam").strip().lower()
+APP_ID = os.environ.get("APP_ID", "1174180")
+PLATFORM = os.environ.get("PLATFORM", "steam").lower()
+URUN_ID = int(os.environ.get("URUN_ID", "12"))
 
-s = requests.Session()
-s.headers.update({
-    "User-Agent": UA, 
-    "Accept-Language": "tr-TR,tr;q=0.9",
-    "Content-Type": "application/json"
-})
+SUPABASE_URL = os.environ.get("SUPABASE_FUNCTION_URL")
+SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_KEY")
 
-def giris():
+# ==========================================
+# SELENIUM İLE GİRİŞ VE KOD ÇEKME
+# ==========================================
+def main():
+    print(f"🚀 Başlatılıyor | Oyun: {APP_ID} | Platform: {PLATFORM}")
+
+    opts = Options()
+    opts.add_argument("--headless=new")
+    opts.add_argument("--no-sandbox")
+    opts.add_argument("--disable-dev-shm-usage")
+    opts.add_argument("--window-size=1920,1080")
+    opts.add_argument("--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+
+    driver = webdriver.Chrome(options=opts)
     try:
-        # 1. Ana sayfaya git ve CSRF token'ı al
-        html = s.get(BASE, timeout=30).text
-        m = re.search(r'name="csrf[-_]token"\s+content="([^"]+)"', html) or re.search(r'name="csrf_token"[^>]*value="([^"]+)"', html)
+        # 1. Ana sayfaya git
+        driver.get(BASE)
+        time.sleep(5)
+
+        # 2. Formu JavaScript ile doldur (en garantili yöntem)
+        print("Form dolduruluyor...")
+        driver.execute_script("""
+            let userInput = document.querySelector('input[name="username"]') || document.querySelector('input[type="text"]');
+            if(userInput) {
+                userInput.value = arguments[0];
+                userInput.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+            let passInput = document.querySelector('input[name="password"]') || document.querySelector('input[type="password"]');
+            if(passInput) {
+                passInput.value = arguments[1];
+                passInput.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+        """, USER, PASS)
+
+        # 3. Giriş butonuna bas
+        print("Giriş yapılıyor...")
+        driver.execute_script("""
+            let btn = document.querySelector('button[type="submit"]');
+            if(btn) { btn.click(); } else { let form = document.querySelector('form'); if(form) form.submit(); }
+        """)
+        time.sleep(8)
+
+        # 4. Giriş başarılı mı kontrol et
+        if "login" in driver.current_url.lower() or driver.find_elements(By.CSS_SELECTOR, "input[type='password']"):
+            print("❌ Giriş başarısız. Kullanıcı adı/şifre hatalı veya site engelliyor.")
+            sys.exit(1)
+
+        print("✅ Giriş başarılı, kod isteniyor...")
+
+        # 5. Kodu çek (Selenium içinden fetch ile)
+        endpoint = f"library/{APP_ID}/code" if PLATFORM == "steam" else f"library/{APP_ID}/{PLATFORM}-code"
         
-        # 2. Doğru giriş isteğini at (Turnstile ve CSRF dahil)
-        r = s.post(BASE + "api/auth/login", json={
-            "username": os.environ.get("PAYLASIMLI_USER"),
-            "password": os.environ.get("PAYLASIMLI_PASS"),
-            "csrf_token": m.group(1) if m else "",
-            "device_fingerprint": os.environ.get("PAYLASIMLI_FINGERPRINT", ""),
-            "turnstile": "1x00000000000000000000AA" # Turnstile test anahtarı (Cloudflare bypass)
-        }, timeout=30)
-        
-        res = r.json()
-        if not res.get("success"):
-            print(f"Giriş reddedildi. Mesaj: {res.get('message', 'Bilinmeyen hata')}")
-        return bool(res.get("success"))
+        code_data = driver.execute_script(f"""
+            return fetch('{BASE}{endpoint}', {{
+                method: 'POST',
+                headers: {{ 'Content-Type': 'application/json' }},
+                body: JSON.stringify({{}})
+            }}).then(res => res.json()).catch(err => ({{ error: err.toString() }}));
+        """)
+
+        print(f"Gelen yanıt: {code_data}")
+
+        if not code_data or not code_data.get("code"):
+            print(f"❌ Kod alınamadı. Mesaj: {code_data.get('message', 'Bilinmeyen hata')}")
+            sys.exit(1)
+
+        kod = code_data["code"]
+        print(f"🎉 KOD ALINDI: {kod}")
+
+        # 6. Supabase'e gönder
+        if SUPABASE_URL and SUPABASE_KEY:
+            g = requests.post(SUPABASE_URL, json={
+                "urun_id": URUN_ID,
+                "code": kod,
+                "platform": PLATFORM,
+                "remaining_time": int(code_data.get("remaining_time") or 30),
+                "usage": code_data.get("usage"),
+            }, headers={
+                "Authorization": f"Bearer {SUPABASE_KEY}",
+                "Content-Type": "application/json"
+            }, timeout=30)
+            print(f"Supabase'e gönderildi: {g.status_code}")
+        else:
+            print("⚠️ Supabase URL veya Key eksik.")
+
     except Exception as e:
-        print(f"Giriş hatası (Sunucu yanıt vermedi): {e}")
-        return False
+        print(f"❌ Selenium Hatası: {e}")
+        sys.exit(1)
+    finally:
+        driver.quit()
 
-# 3 kez giriş denemesi yap
-if not any(giris() for _ in range(3)):
-    print("Giriş başarısız. Kullanıcı adı/şifre hatalı veya Cloudflare engelliyor.")
-    sys.exit(1)
-
-# Kodu çek
-print(f"Kod isteniyor (Oyun: {appid}, Platform: {platform})...")
-# Platforma göre endpoint seçimi (Lovable'ın mantığı)
-yol = f"library/{appid}/code" if platform == "steam" else f"library/{appid}/{platform}-code"
-
-r = s.post(BASE + yol, json={}, timeout=30)
-
-try:
-    veri = r.json()
-except:
-    print(f"Kod yanıtı JSON değil (HTTP {r.status_code}). İçerik: {r.text[:200]}")
-    sys.exit(1)
-
-if not veri.get("success") or not veri.get("code"):
-    print("Kod alınamadı. Gelen yanıt:", veri.get("message")); sys.exit(1)
-
-print(f"🎉 KOD ALINDI: {veri['code']}")
-
-# DOĞRUDAN SUPABASE'E GÖNDER
-supabase_url = os.environ.get("SUPABASE_FUNCTION_URL")
-supabase_key = os.environ.get("SUPABASE_SERVICE_KEY")
-
-if not supabase_url or not supabase_key:
-    print("Supabase URL veya Key eksik, gönderim yapılamadı.")
-    sys.exit(1)
-
-g = requests.post(supabase_url, json={
-    "urun_id": urun_id,
-    "code": veri["code"],
-    "platform": platform,
-    "remaining_time": int(veri.get("remaining_time") or 30),
-    "usage": veri.get("usage"),
-}, headers={
-    "Authorization": f"Bearer {supabase_key}",
-    "Content-Type": "application/json"
-}, timeout=30)
-
-print(f"Supabase'e gönderildi: {g.status_code}")
-sys.exit(0 if g.ok else 1)
+if __name__ == "__main__":
+    main()
