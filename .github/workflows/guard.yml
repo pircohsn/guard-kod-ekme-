@@ -26,7 +26,9 @@ jobs:
         with:
           python-version: '3.11'
       
-      - run: pip install requests selenium peak-client
+      # Kütüphaneleri requirements.txt dosyasından oku
+      - name: Kutuphaneleri Yukle
+        run: pip install -r requirements.txt
       
       - name: Kodu al ve siteye gönder
         env:
