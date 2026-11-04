@@ -6,13 +6,19 @@ on:
       urun_id:
         description: "Site Ürün ID"
         required: true
+        type: string
       appid:
-        description: "Steam App ID"
+        description: "Paylaşımlı Hesap App ID"
         required: true
+        type: string
       platform:
         description: "Platform"
         required: true
+        type: string
         default: "steam"
+
+permissions:
+  contents: read
 
 jobs:
   fetch_code:
@@ -23,16 +29,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install requests urllib3 selenium peak-client
-      - name: Kodu al ve siteye gönder
+      - uses: browser-actions/setup-chrome@latest
+      - run: python -m pip install requests selenium
+      - name: Paylaşımlı Hesap kodunu al ve Supabase'e yaz
         env:
-          PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
-          PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
-          PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
           PAYLASIMLI_COOKIE: ${{ secrets.PAYLASIMLI_COOKIE }}
+          PAYLASIMLI_USERNAME: ${{ secrets.PAYLASIMLI_USERNAME }}
+          PAYLASIMLI_PASSWORD: ${{ secrets.PAYLASIMLI_PASSWORD }}
+          PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
+          PEAK_API_URL: ${{ vars.PEAK_API_URL }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          URUN_ID: ${{ github.event.inputs.urun_id }}
-          APP_ID: ${{ github.event.inputs.appid }}
-          PLATFORM: ${{ github.event.inputs.platform }}
+          URUN_ID: ${{ inputs.urun_id }}
+          APP_ID: ${{ inputs.appid }}
+          PLATFORM: ${{ inputs.platform }}
         run: python main.py
