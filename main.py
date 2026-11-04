@@ -49,10 +49,12 @@ def turnstile_coz(sitekey: str) -> str | None:
     
     print(f"Peak API istegi atiliyor: {peak_url}")
     try:
+        # PROXY ALANI EKLENDI (Peak API icin zorunlu)
         payload = {
             "task_type": "turnstiletask",
             "url": f"{BASE_URL}/",
-            "sitekey": sitekey
+            "sitekey": sitekey,
+            "proxy": ""
         }
         
         response = requests.post(
