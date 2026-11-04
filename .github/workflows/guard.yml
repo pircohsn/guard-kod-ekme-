@@ -1,7 +1,14 @@
 name: Get Guard Code
 
 on:
-  workflow_dispatch: # Kutular yok, tek tıkla çalışır
+  workflow_dispatch:
+    inputs:
+      urun_id:
+        required: true
+      appid:
+        required: true
+      platform:
+        required: true
 
 jobs:
   fetch_code:
@@ -12,10 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      
-      - name: Paketleri Kur
-        run: pip install requests urllib3 selenium peak-client
-      
+      - run: pip install requests urllib3 selenium peak-client
       - name: Kodu al ve siteye gonder
         env:
           PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
@@ -23,8 +27,7 @@ jobs:
           PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
           SUPABASE_FUNCTION_URL: ${{ secrets.SUPABASE_FUNCTION_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          # Varsayılan değerler (Test için RDR 2)
-          URUN_ID: "12"
-          APP_ID: "1174180"
-          PLATFORM: "steam"
+          URUN_ID: ${{ github.event.inputs.urun_id }}
+          APP_ID: ${{ github.event.inputs.appid }}
+          PLATFORM: ${{ github.event.inputs.platform }}
         run: python main.py
