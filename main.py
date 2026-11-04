@@ -41,8 +41,6 @@ def hata_yaz(urun_id: int, mesaj: str) -> int:
 
 def turnstile_coz(sitekey: str) -> str | None:
     peak_key = os.environ.get("PEAK_API_KEY", "").strip()
-    
-    # SORUN ÇÖZÜLDÜ: Adresi doğrudan koda gömdük, GitHub Variables'a ihtiyaç yok.
     peak_url = "https://api.peak.fo" 
     
     if not peak_key:
@@ -51,14 +49,24 @@ def turnstile_coz(sitekey: str) -> str | None:
     
     print(f"🧠 Peak API isteği atılıyor: {peak_url}/createTask")
     try:
-        olustur = requests.post(
+        response = requests.post(
             f"{peak_url}/createTask",
             json={
                 "clientKey": peak_key,
                 "task": {"type": "TurnstileTaskProxyless", "websiteURL": BASE_URL, "websiteKey": sitekey},
             },
             timeout=30,
-        ).json()
+        )
+        
+        # Gelen ham yanıtı loglara yazdır (Hata ayıklama için)
+        print(f"📡 Peak API Yanıtı (HTTP {response.status_code}): {response.text[:500]}")
+
+        try:
+            olustur = response.json()
+        except Exception as json_error:
+            print(f"❌ Peak API JSON Hatası: {json_error}", file=sys.stderr)
+            return None
+
         task_id = olustur.get("taskId")
         if not task_id:
             print(f"Peak API görev oluşturamadı: {olustur}", file=sys.stderr)
@@ -66,7 +74,12 @@ def turnstile_coz(sitekey: str) -> str | None:
         
         for _ in range(30):
             time.sleep(5)
-            sonuc = requests.post(f"{peak_url}/getTaskResult", json={"clientKey": peak_key, "taskId": task_id}, timeout=30).json()
+            sonuc_response = requests.post(f"{peak_url}/getTaskResult", json={"clientKey": peak_key, "taskId": task_id}, timeout=30)
+            try:
+                sonuc = sonuc_response.json()
+            except Exception:
+                continue 
+                
             if sonuc.get("status") == "ready":
                 print("✅ Peak API token başarıyla alındı.")
                 return (sonuc.get("solution") or {}).get("token")
