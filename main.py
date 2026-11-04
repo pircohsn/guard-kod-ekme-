@@ -13,11 +13,9 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 # ==========================================
 # ÇEVRESEL DEĞİŞKENLER
 # ==========================================
-COOKIE_STRING = os.environ.get("PAYLASIMLI_COOKIE", "")
 PEAK_API_KEY = os.environ.get("PEAK_API_KEY", "")
 USERNAME = os.environ.get("PAYLASIMLI_USER", "")
 PASSWORD = os.environ.get("PAYLASIMLI_PASS", "")
-
 SUPABASE_URL = os.environ.get("SUPABASE_FUNCTION_URL", "")
 SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "")
 
@@ -32,16 +30,14 @@ def send_to_supabase(payload):
     if not SUPABASE_URL or not SUPABASE_KEY: return
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {SUPABASE_KEY}"}
     try:
-        r = requests.post(SUPABASE_URL, json=payload, headers=headers, timeout=15)
-        print(f"📡 Supabase yanıtı: HTTP {r.status_code}")
+        requests.post(SUPABASE_URL, json=payload, headers=headers, timeout=15)
+        print("📡 Supabase'e gönderildi.")
     except Exception as e:
         print(f"❌ Supabase hatası: {e}")
 
 def main():
     print(f"🚀 İşlem Başladı | Oyun: {APP_ID} | Platform: {PLATFORM.upper()}")
     
-    # Direkt Selenium ile başlıyoruz, çünkü API engelliyor
-    print("🌐 Selenium Chrome başlatılıyor...")
     opts = Options()
     opts.add_argument("--headless=new")
     opts.add_argument("--no-sandbox")
@@ -50,17 +46,16 @@ def main():
     
     driver = webdriver.Chrome(options=opts)
     try:
+        print("🌐 Selenium Chrome başlatılıyor...")
         driver.get(BASE_URL)
         time.sleep(5)
         
-        # Peak API ile Turnstile çözümü
         print("🧠 Peak API ile Turnstile çözülüyor...")
         with Peak(api_key=PEAK_API_KEY) as client:
             res = client.solve_turnstile(url=BASE_URL, sitekey=TURNSTILE_SITEKEY)
             token = res['token']
             print("✅ peak-client ile token alındı.")
             
-        # Formu doldur
         print("Form dolduruluyor...")
         driver.execute_script("""
             let u = document.querySelector('input[name="username"]') || document.querySelector('input[type="text"]');
@@ -74,15 +69,25 @@ def main():
             if(t) t.value = '{token}';
         """)
         
-        # Giriş yap
         print("Giriş yapılıyor...")
         driver.execute_script("""
             let btn = document.querySelector('button[type="submit"]');
             if(btn) { btn.click(); } else { let f = document.querySelector('form'); if(f) f.submit(); }
         """)
-        time.sleep(8)
         
-        # Kodu Selenium içinden çek (Tarayıcı içi fetch ile)
+        # Giriş işleminin bitmesini bekle (10 saniye)
+        print("Girişin tamamlanması bekleniyor...")
+        time.sleep(10) 
+        
+        # Girişin başarılı olup olmadığını kontrol et (URL değişti mi?)
+        if "login" in driver.current_url.lower() or len(driver.find_elements(By.CSS_SELECTOR, "input[type='password']")) > 0:
+            print("❌ Giriş başarısız! Kullanıcı adı veya şifre hatalı olabilir.")
+            return
+
+        print("✅ Giriş başarılı! Kütüphaneye gidiliyor...")
+        driver.get(BASE_URL + "/kutuphane")
+        time.sleep(3)
+        
         print("🔑 Guard kodu talep ediliyor (Selenium içinden)...")
         endpoint = f"/api/library/{APP_ID}/code" if PLATFORM == "steam" else f"/api/library/{APP_ID}/{PLATFORM}-code"
         
