@@ -29,20 +29,23 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      # Chrome kurulumu (Selenium için)
       - uses: browser-actions/setup-chrome@latest
+      # Kütüphaneleri yükle
       - run: python -m pip install requests selenium
       - name: Paylaşımlı Hesap kodunu al ve Supabase'e yaz
         env:
+          # Secrets (Gizli Bilgiler)
           PAYLASIMLI_COOKIE: ${{ secrets.PAYLASIMLI_COOKIE }}
           PAYLASIMLI_USERNAME: ${{ secrets.PAYLASIMLI_USERNAME }}
           PAYLASIMLI_PASSWORD: ${{ secrets.PAYLASIMLI_PASSWORD }}
           PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
           PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
           PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
-          PEAK_API_URL: ${{ vars.PEAK_API_URL }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          # Inputs (Arayüzden gelen değerler)
           URUN_ID: ${{ inputs.urun_id }}
           APP_ID: ${{ inputs.appid }}
           PLATFORM: ${{ inputs.platform }}
