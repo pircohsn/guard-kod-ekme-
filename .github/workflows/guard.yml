@@ -10,22 +10,25 @@ on:
         description: "Steam App ID"
         required: true
       platform:
-        description: "Platform (steam / rockstar / ea / epic / ubisoft / microsoft)"
+        description: "Platform"
         required: true
         default: "steam"
 
 jobs:
   fetch_code:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install requests
+      - run: pip install requests urllib3 selenium peak-client
       - name: Kodu al ve siteye gönder
         env:
+          PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
+          PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
+          PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
           PAYLASIMLI_COOKIE: ${{ secrets.PAYLASIMLI_COOKIE }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
