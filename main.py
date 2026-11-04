@@ -1,8 +1,8 @@
 """Paylaşımlı hesap guard kodunu çeker ve doğrudan Supabase veritabanına yazar."""
 import os, re, sys, requests
 
-# API adresi (guard alt alan adı olmak zorunda)
-BASE = "https://guard.paylasimlihesap.com/"
+# Lovable'ın istediği gibi ana site adresini kullanıyoruz
+BASE = "https://paylasimlihesap.com/"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 raw_urun_id = os.environ.get("URUN_ID", "12").strip()
