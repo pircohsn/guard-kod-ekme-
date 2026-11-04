@@ -1,41 +1,38 @@
-name: Get Guard Code
+name: Paylasimli Hesap Guard Kodu
 
 on:
   workflow_dispatch:
     inputs:
       urun_id:
-        description: 'Site Ürün ID'
+        description: 'Site Urun ID'
         required: true
-        default: '12'
       appid:
-        description: 'Steam App ID'
+        description: 'Steam / Oyun App ID'
         required: true
-        default: '1174180'
       platform:
-        description: 'Platform (steam / rockstar / ea vb.)'
+        description: 'Platform (steam / rockstar / ea / epic / ubisoft / microsoft)'
         required: true
         default: 'steam'
 
 jobs:
   fetch_code:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Paketleri Kur
-        run: pip install requests urllib3 selenium peak-client
-      - name: Kodu al ve siteye gonder
+      - name: Gerekli paketleri yukle
+        run: pip install requests
+      - name: Kodu al ve Supabase ayarlar tablosuna yaz
         env:
           PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
           PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
-          PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
-          SUPABASE_FUNCTION_URL: ${{ secrets.SUPABASE_FUNCTION_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          # Kutulardan gelen değerler (Boş bırakılırsa varsayılanları kullanır)
-          URUN_ID: ${{ github.event.inputs.urun_id || '12' }}
-          APP_ID: ${{ github.event.inputs.appid || '1174180' }}
-          PLATFORM: ${{ github.event.inputs.platform || 'steam' }}
+          PAYLASIMLI_FINGERPRINT: ${{ secrets.PAYLASIMLI_FINGERPRINT }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          URUN_ID: ${{ github.event.inputs.urun_id }}
+          APP_ID: ${{ github.event.inputs.appid }}
+          PLATFORM: ${{ github.event.inputs.platform }}
         run: python main.py
