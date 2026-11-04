@@ -1,39 +1,60 @@
-name: Get Guard Code
+name: Get Shared Account Guard Code
 
 on:
   workflow_dispatch:
     inputs:
       urun_id:
-        description: 'Site Urun ID'
-        required: false
-        default: '1'
+        description: "Site ürün ID"
+        required: true
+        type: string
       appid:
-        description: 'Steam / Oyun App ID'
-        required: false
-        default: '271590'
+        description: "Paylaşımlı Hesap App ID"
+        required: true
+        type: string
       platform:
-        description: 'Platform'
-        required: false
-        default: 'steam'
+        description: "Platform"
+        required: true
+        type: choice
+        options:
+          - steam
+          - rockstar
+          - ea
+          - epic
+          - ubisoft
+          - microsoft
+        default: steam
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shared-account-guard-${{ inputs.urun_id }}
+  cancel-in-progress: false
 
 jobs:
   fetch_code:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-      - run: pip install requests
-      - name: Kodu al ve siteye yaz
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check requests
+
+      - name: Fetch code and save to Supabase
         env:
           PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
           PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
           PAYLASIMLI_FINGERPRINT: ${{ secrets.PAYLASIMLI_FINGERPRINT }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          URUN_ID: ${{ github.event.inputs.urun_id || '1' }}
-          APP_ID: ${{ github.event.inputs.appid || '271590' }}
-          PLATFORM: ${{ github.event.inputs.platform || 'steam' }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          URUN_ID: ${{ inputs.urun_id }}
+          APP_ID: ${{ inputs.appid }}
+          PLATFORM: ${{ inputs.platform }}
         run: python main.py
