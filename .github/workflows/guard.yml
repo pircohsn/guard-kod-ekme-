@@ -31,9 +31,10 @@ jobs:
           PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
           PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
           PAYLASIMLI_FINGERPRINT: ${{ secrets.PAYLASIMLI_FINGERPRINT }}
-          # Lovable API'sini atlayıp doğrudan senin Supabase'ine yazıyoruz
+          # Supabase Veritabanı Bağlantısı
           SUPABASE_FUNCTION_URL: "https://dcmqudwbotykavwfoemj.supabase.co/functions/v1/webhook-al"
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          # Parametreler
           URUN_ID: ${{ github.event.inputs.urun_id || '12' }}
           APP_ID: ${{ github.event.inputs.appid || '1174180' }}
           PLATFORM: ${{ github.event.inputs.platform || 'steam' }}
