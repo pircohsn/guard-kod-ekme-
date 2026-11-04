@@ -1,143 +1,330 @@
+"""Paylaşımlı Hesap'tan guard kodu alıp Supabase'e kaydeder.
+
+Çerez geçersizse (401/403) Selenium + Peak API ile Cloudflare Turnstile çözülüp
+otomatik yeniden giriş yapılır ve yeni çerezle kod tekrar istenir.
+
+GitHub Secrets: PAYLASIMLI_COOKIE, PAYLASIMLI_USERNAME, PAYLASIMLI_PASSWORD,
+PEAK_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+"""
+
 import os
-import time
 import re
 import sys
-import requests
-import urllib3
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
-from peak import Peak
+import time
+from datetime import datetime, timezone
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+import requests
 
 BASE_URL = "https://paylasimlihesap.com"
-TURNSTILE_SITEKEY = "0x4AAAAAACerp2EXb9B5yC55"
+PLATFORMLAR = {"steam", "rockstar", "ea", "epic", "ubisoft", "microsoft"}
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
 
-KULLANICI_ADI = os.environ.get("PAYLASIMLI_USER", "")
-SIFRE = os.environ.get("PAYLASIMLI_PASS", "")
-PEAK_API_KEY = os.environ.get("PEAK_API_KEY", "").strip()
-COOKIE_STRING = os.environ.get("PAYLASIMLI_COOKIE", "").strip()
-SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
-SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
 
-APP_ID = os.environ.get("APP_ID", "").strip()
-PLATFORM = os.environ.get("PLATFORM", "steam").lower()
-URUN_ID = int(os.environ.get("URUN_ID", "0"))
+def supabase_yaz(urun_id: int, deger: dict[str, str]) -> None:
+    supabase_url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+    service_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not supabase_url or not service_key:
+        raise RuntimeError("SUPABASE_URL veya SUPABASE_SERVICE_ROLE_KEY tanımlı değil.")
 
-def supabase_yaz(urun_id, deger):
-    if not SUPABASE_URL or not SUPABASE_KEY:
-        print("❌ SUPABASE_URL veya SUPABASE_SERVICE_ROLE_KEY eksik!")
-        return
+    response = requests.post(
+        f"{supabase_url}/rest/v1/ayarlar",
+        params={"on_conflict": "anahtar"},
+        headers={
+            "apikey": service_key,
+            "Authorization": f"Bearer {service_key}",
+            "Content-Type": "application/json",
+            "Prefer": "resolution=merge-duplicates,return=minimal",
+        },
+        json=[
+            {
+                "anahtar": f"kod_{urun_id}",
+                "deger": {**deger, "updated_at": datetime.now(timezone.utc).isoformat()},
+            }
+        ],
+        timeout=30,
+    )
+    if not response.ok:
+        raise RuntimeError(f"Supabase kayıt isteği başarısız (HTTP {response.status_code}).")
+
+
+def hata_yaz(urun_id: int, mesaj: str) -> int:
+    print(mesaj, file=sys.stderr)
+    if urun_id > 0:
+        try:
+            supabase_yaz(urun_id, {"error": mesaj})
+        except (requests.RequestException, RuntimeError) as error:
+            print(f"Hata Supabase'e kaydedilemedi: {error}", file=sys.stderr)
+    return 1
+
+
+def api_hata(response: requests.Response, islem: str) -> str:
+    if response.status_code == 429:
+        try:
+            mesaj = response.json().get("message")
+            if mesaj:
+                return str(mesaj)[:300]
+        except requests.exceptions.JSONDecodeError:
+            pass
+        return "Paylaşımlı Hesap çok fazla istek aldı (HTTP 429). Biraz sonra tekrar deneyin."
+    if response.status_code in (401, 403):
+        return "Paylaşımlı Hesap oturumu geçersiz veya süresi dolmuş. PAYLASIMLI_COOKIE değerini yenileyin."
+    return f"{islem} başarısız (HTTP {response.status_code})."
+
+
+def api_basarisiz(response: requests.Response) -> bool:
     try:
-        r = requests.post(
-            f"{SUPABASE_URL}/rest/v1/ayarlar",
-            params={"on_conflict": "anahtar"},
-            headers={
-                "apikey": SUPABASE_KEY,
-                "Authorization": f"Bearer {SUPABASE_KEY}",
-                "Content-Type": "application/json",
-                "Prefer": "resolution=merge-duplicates",
+        veri = response.json()
+    except requests.exceptions.JSONDecodeError:
+        return False
+    return isinstance(veri, dict) and veri.get("success") is False
+
+
+# ---------------------------------------------------------------------------
+# Otomatik çerez yenileme: Selenium + Peak API (Cloudflare Turnstile)
+# ---------------------------------------------------------------------------
+
+
+def turnstile_coz(sitekey: str) -> str | None:
+    """Peak API ile Turnstile token'ı üretir (createTask -> getTaskResult döngüsü)."""
+    peak_key = os.environ.get("PEAK_API_KEY", "").strip()
+    peak_url = os.environ.get("PEAK_API_URL", "https://api.peakapi.com").strip().rstrip("/")
+    if not peak_key:
+        print("PEAK_API_KEY tanımlı değil.", file=sys.stderr)
+        return None
+    try:
+        olustur = requests.post(
+            f"{peak_url}/createTask",
+            json={
+                "clientKey": peak_key,
+                "task": {
+                    "type": "TurnstileTaskProxyless",
+                    "websiteURL": BASE_URL,
+                    "websiteKey": sitekey,
+                },
             },
-            json=[{"anahtar": f"kod_{urun_id}", "deger": deger}],
-            timeout=15
-        )
-        print(f"📡 Supabase'e yazıldı: {r.status_code}")
-    except Exception as e:
-        print(f"❌ Supabase hatası: {e}")
-
-def get_peak_token():
-    if not PEAK_API_KEY:
-        return None
-    try:
-        with Peak(api_key=PEAK_API_KEY) as client:
-            res = client.solve_turnstile(url=f"{BASE_URL}/", sitekey=TURNSTILE_SITEKEY)
-            return res.get("token") if isinstance(res, dict) else getattr(res, "token", None)
-    except Exception as e:
-        print(f"Peak API Hatası: {e}")
-        return None
-
-def kodu_cek(cookie):
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        "Accept": "application/json",
-        "Content-Type": "application/json",
-        "Origin": BASE_URL,
-        "Referer": f"{BASE_URL}/kutuphane",
-        "Cookie": cookie
-    }
-    try:
-        r_acc = requests.post(f"{BASE_URL}/api/library/{APP_ID}/account", headers=headers, json={}, timeout=15)
-        if r_acc.status_code in [401, 403]:
+            timeout=30,
+        ).json()
+        task_id = olustur.get("taskId")
+        if not task_id:
+            print(f"Peak API görev oluşturamadı: {olustur}", file=sys.stderr)
             return None
-            
-        r_code = requests.post(f"{BASE_URL}/api/library/{APP_ID}/code", headers=headers, json={}, timeout=15)
-        return r_code.json()
-    except Exception as e:
-        return {"error": f"Bağlantı hatası: {e}"}
+        for _ in range(40):
+            time.sleep(5)
+            sonuc = requests.post(
+                f"{peak_url}/getTaskResult",
+                json={"clientKey": peak_key, "taskId": task_id},
+                timeout=30,
+            ).json()
+            if sonuc.get("status") == "ready":
+                return (sonuc.get("solution") or {}).get("token")
+            if sonuc.get("status") not in ("processing", "idle"):
+                print(f"Peak API çözümü başarısız: {sonuc}", file=sys.stderr)
+                return None
+    except requests.RequestException as error:
+        print(f"Peak API bağlantı hatası: {error}", file=sys.stderr)
+    return None
 
-def selenium_ile_giris():
-    print("🔄 Selenium ile yeni çerez alınıyor...")
-    opts = Options()
-    opts.add_argument("--headless=new")
-    opts.add_argument("--no-sandbox")
-    opts.add_argument("--disable-dev-shm-usage")
-    opts.add_argument("--window-size=1920,1080")
-    
-    driver = webdriver.Chrome(options=opts)
+
+def yeni_cerez_al() -> str | None:
+    """Selenium ile giriş sayfasını açar, Turnstile'ı Peak API ile çözer,
+    token'ı forma enjekte edip giriş yapar ve yeni oturum çerezini döndürür."""
+    kullanici = os.environ.get("PAYLASIMLI_USERNAME", "").strip()
+    sifre = os.environ.get("PAYLASIMLI_PASSWORD", "").strip()
+    if not kullanici or not sifre:
+        print("PAYLASIMLI_USERNAME / PAYLASIMLI_PASSWORD tanımlı değil.", file=sys.stderr)
+        return None
+
     try:
-        driver.get(BASE_URL)
-        time.sleep(5)
-        
-        token = get_peak_token()
+        from selenium import webdriver
+        from selenium.webdriver.chrome.options import Options
+        from selenium.webdriver.common.by import By
+        from selenium.webdriver.support import expected_conditions as EC
+        from selenium.webdriver.support.ui import WebDriverWait
+    except ImportError:
+        print("selenium paketi kurulu değil.", file=sys.stderr)
+        return None
+
+    secenekler = Options()
+    secenekler.add_argument("--headless=new")
+    secenekler.add_argument("--no-sandbox")
+    secenekler.add_argument("--disable-dev-shm-usage")
+    secenekler.add_argument(f"--user-agent={USER_AGENT}")
+
+    surucu = None
+    try:
+        surucu = webdriver.Chrome(options=secenekler)
+        surucu.get(f"{BASE_URL}/giris")
+
+        # Turnstile sitekey'ini sayfadan oku
+        sitekey = surucu.execute_script(
+            "const el = document.querySelector('.cf-turnstile[data-sitekey], [data-sitekey]');"
+            "return el ? el.getAttribute('data-sitekey') : null;"
+        )
+        if not sitekey:
+            print("Giriş sayfasında Turnstile sitekey bulunamadı.", file=sys.stderr)
+            return None
+
+        token = turnstile_coz(sitekey)
         if not token:
             return None
-            
-        driver.execute_script("""
-            let u = document.querySelector('input[name="username"]') || document.querySelector('input[type="text"]');
-            if(u) { u.value = arguments[0]; u.dispatchEvent(new Event('input', { bubbles: true })); }
-            let p = document.querySelector('input[name="password"]') || document.querySelector('input[type="password"]');
-            if(p) { p.value = arguments[1]; p.dispatchEvent(new Event('input', { bubbles: true })); }
-            let t = document.querySelector('[name="cf-turnstile-response"]');
-            if(t) t.value = arguments[2];
-        """, KULLANICI_ADI, SIFRE, token)
-        
-        driver.execute_script("""
-            let btn = document.querySelector('button[type="submit"]');
-            if(btn) btn.click();
-        """)
-        time.sleep(8)
-        
-        cookies = driver.get_cookies()
-        return "; ".join([f"{c['name']}={c['value']}" for c in cookies])
+
+        # Token'ı forma enjekte et ve alanları doldur
+        surucu.execute_script(
+            "let el = document.querySelector('[name=\"cf-turnstile-response\"]');"
+            "if (!el) {"
+            "  el = document.createElement('input');"
+            "  el.type = 'hidden'; el.name = 'cf-turnstile-response';"
+            "  document.body.appendChild(el);"
+            "}"
+            "el.value = arguments[0];",
+            token,
+        )
+        bekle = WebDriverWait(surucu, 15)
+        kullanici_alani = bekle.until(
+            EC.presence_of_element_located((By.CSS_SELECTOR, 'input[name="username"], input[type="text"]'))
+        )
+        sifre_alani = surucu.find_element(By.CSS_SELECTOR, 'input[name="password"], input[type="password"]')
+        kullanici_alani.clear()
+        kullanici_alani.send_keys(kullanici)
+        sifre_alani.clear()
+        sifre_alani.send_keys(sifre)
+
+        # Giriş isteğini API üzerinden gönder (ağ kaydındaki yapıyla aynı)
+        giris = requests.post(
+            f"{BASE_URL}/api/auth/login",
+            headers={
+                "User-Agent": USER_AGENT,
+                "Content-Type": "application/json",
+                "Origin": BASE_URL,
+                "Referer": f"{BASE_URL}/giris",
+            },
+            json={"username": kullanici, "password": sifre, "remember": True, "turnstile": token},
+            timeout=30,
+            allow_redirects=False,
+        )
+        if not giris.ok:
+            print(f"Otomatik giriş başarısız (HTTP {giris.status_code}).", file=sys.stderr)
+            return None
+
+        # Set-Cookie + tarayıcı çerezlerini (cf_clearance vb.) birleştir
+        parcalar: dict[str, str] = {}
+        for c in giris.cookies:
+            parcalar[c.name] = c.value
+        for c in surucu.get_cookies():
+            parcalar.setdefault(c["name"], c["value"])
+        if not parcalar:
+            print("Giriş sonrası çerez alınamadı.", file=sys.stderr)
+            return None
+        return "; ".join(f"{k}={v}" for k, v in parcalar.items())
+    except Exception as error:  # Selenium hataları dahil
+        print(f"Çerez yenileme hatası: {error}", file=sys.stderr)
+        return None
     finally:
-        driver.quit()
+        if surucu is not None:
+            surucu.quit()
 
-def main():
-    if not URUN_ID or not APP_ID:
-        print("Eksik parametreler.")
-        return
 
-    print(f"🚀 Başladı | Oyun: {APP_ID} | Platform: {PLATFORM.upper()}")
-    
-    veri = None
-    if COOKIE_STRING:
-        veri = kodu_cek(COOKIE_STRING)
-        
-    if veri is None:
-        yeni_cookie = selenium_ile_giris()
-        if yeni_cookie:
-            veri = kodu_cek(yeni_cookie)
-        else:
-            supabase_yaz(URUN_ID, {"error": "Çerez yenilenemedi."})
-            return
+# ---------------------------------------------------------------------------
+# Ana akış
+# ---------------------------------------------------------------------------
 
-    if veri and veri.get("success") and veri.get("code"):
-        print(f"🎉 KOD ALINDI: {veri.get('code')}")
-        supabase_yaz(URUN_ID, {"code": veri.get("code")})
-    else:
-        hata = veri.get("message", "Kod alınamadı.") if veri else "Bilinmeyen hata."
-        print(f"❌ {hata}")
-        supabase_yaz(URUN_ID, {"error": hata})
+
+def oturum_olustur(cookie: str) -> requests.Session:
+    session = requests.Session()
+    session.headers.update(
+        {
+            "User-Agent": USER_AGENT,
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "Origin": BASE_URL,
+            "Referer": f"{BASE_URL}/kutuphane",
+            "Cookie": cookie,
+        }
+    )
+    return session
+
+
+def kod_iste(session: requests.Session, app_id: str) -> requests.Response:
+    """Ağ kaydındaki sıra: kütüphane -> hesap -> kod."""
+    library = session.get(f"{BASE_URL}/api/library", timeout=30, allow_redirects=False)
+    if not library.ok:
+        return library
+    account = session.post(
+        f"{BASE_URL}/api/library/{app_id}/account",
+        json={},
+        timeout=30,
+        allow_redirects=False,
+    )
+    if not account.ok:
+        return account
+    return session.post(
+        f"{BASE_URL}/api/library/{app_id}/code",
+        json={},
+        timeout=30,
+        allow_redirects=False,
+    )
+
+
+def main() -> int:
+    try:
+        urun_id = int(os.environ.get("URUN_ID", "").strip())
+    except ValueError:
+        urun_id = 0
+
+    app_id = os.environ.get("APP_ID", "").strip()
+    platform = os.environ.get("PLATFORM", "steam").strip().lower()
+    cookie = os.environ.get("PAYLASIMLI_COOKIE", "").strip()
+
+    if urun_id <= 0 or not app_id or platform not in PLATFORMLAR:
+        return hata_yaz(urun_id, "Ürün, AppID veya platform bilgisi geçersiz.")
+
+    session = oturum_olustur(cookie) if cookie else None
+
+    try:
+        response = kod_iste(session, app_id) if session else None
+
+        # Çerez geçersizse Selenium + Peak API ile otomatik yenile
+        if response is None or response.status_code in (401, 403):
+            print("Çerez geçersiz, otomatik yenileme deneniyor...", file=sys.stderr)
+            yeni_cookie = yeni_cerez_al()
+            if not yeni_cookie:
+                return hata_yaz(
+                    urun_id,
+                    "Oturum yenilenemedi. PAYLASIMLI_COOKIE, PAYLASIMLI_USERNAME, "
+                    "PAYLASIMLI_PASSWORD ve PEAK_API_KEY değerlerini kontrol edin.",
+                )
+            session = oturum_olustur(yeni_cookie)
+            response = kod_iste(session, app_id)
+
+        if not response.ok:
+            return hata_yaz(urun_id, api_hata(response, "Guard kodu alma"))
+
+        try:
+            veri = response.json()
+        except requests.exceptions.JSONDecodeError:
+            return hata_yaz(urun_id, "Paylaşımlı Hesap geçersiz JSON yanıtı verdi.")
+
+        if not isinstance(veri, dict) or veri.get("success") is not True:
+            mesaj = veri.get("message") if isinstance(veri, dict) else None
+            return hata_yaz(urun_id, str(mesaj or "Paylaşımlı Hesap guard kodu veremedi.")[:300])
+
+        kod = str(veri.get("code") or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9-]{3,32}", kod):
+            return hata_yaz(urun_id, "Paylaşımlı Hesap yanıtında geçerli guard kodu bulunamadı.")
+
+        supabase_yaz(urun_id, {"code": kod})
+    except requests.RequestException:
+        return hata_yaz(urun_id, "Paylaşımlı Hesap veya Supabase bağlantı hatası.")
+    except RuntimeError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+
+    print("Guard kodu Supabase'e kaydedildi.")
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
