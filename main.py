@@ -1,123 +1,129 @@
+"""
+Paylaşımlı Hesap Guard botu:
+Hesaba giriş yapar, kodu alır ve doğrudan Supabase 'ayarlar' tablosundaki 'kod_<urun_id>' alanına yazar.
+Hata olursa arayüzde gösterilmek üzere 'hata' bilgisini kaydeder.
+"""
 import os
-import time
+import re
+import sys
+from datetime import datetime, timezone
 import requests
-import urllib3
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
-from peak import Peak
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+BASE = "https://guard.paylasimlihesap.com/"
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-KULLANICI_ADI = os.environ.get("PAYLASIMLI_USER", "pircohsn")
-SIFRE = os.environ.get("PAYLASIMLI_PASS", "526526hsnHSN")
-PEAK_API_KEY = os.environ.get("PEAK_API_KEY", "").strip()
+urun_id = os.environ.get("URUN_ID", "").strip()
+appid = os.environ.get("APP_ID", "").strip()
+platform = os.environ.get("PLATFORM", "steam").strip().lower()
 
-SUPABASE_URL = os.environ.get("SUPABASE_FUNCTION_URL", "").strip()
-SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
+supabase_url = os.environ.get("SUPABASE_URL", "").rstrip("/")
+service_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
 
-APP_ID = os.environ.get("APP_ID", "1174180")
-PLATFORM = os.environ.get("PLATFORM", "steam").lower()
-URUN_ID = int(os.environ.get("URUN_ID", "12"))
+if not urun_id or not supabase_url or not service_key:
+    print("Eksik çevre değişkenleri: URUN_ID, SUPABASE_URL veya SUPABASE_SERVICE_ROLE_KEY tanımlı değil.")
+    sys.exit(1)
 
-BASE_URL = "https://paylasimlihesap.com"
-TURNSTILE_SITEKEY = "0x4AAAAAACerp2EXb9B5yC55"
 
-def send_to_supabase(payload):
-    if not SUPABASE_URL or not SUPABASE_KEY:
-        print("⚠️ Supabase URL veya Key eksik.")
-        return
-    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {SUPABASE_KEY}"}
+def supabase_ayara_yaz(deger: dict):
+    """Supabase REST API üzerinden 'ayarlar' tablosuna UPSERT yapar."""
+    url = f"{supabase_url}/rest/v1/ayarlar"
+    headers = {
+        "apikey": service_key,
+        "Authorization": f"Bearer {service_key}",
+        "Content-Type": "application/json",
+        "Prefer": "resolution=merge-duplicates",
+    }
+    payload = {
+        "anahtar": f"kod_{urun_id}",
+        "deger": deger,
+    }
+    res = requests.post(url, headers=headers, json=payload, timeout=20)
+    if not res.ok:
+        print(f"Supabase yazma hatası ({res.status_code}):", res.text)
+    else:
+        print("Supabase ayarlar tablosu güncellendi:", f"kod_{urun_id}")
+    return res.ok
+
+
+s = requests.Session()
+s.headers.update({"User-Agent": UA, "Accept-Language": "tr-TR,tr;q=0.9"})
+
+
+def giris_yap():
     try:
-        r = requests.post(SUPABASE_URL, json=payload, headers=headers, timeout=15)
-        print(f"📡 Supabase yanıtı: HTTP {r.status_code}")
+        html = s.get(BASE, timeout=25).text
+        m = re.search(r'name="csrf[-_]token"\s+content="([^"]+)"', html) or re.search(
+            r'name="csrf_token"[^>]*value="([^"]+)"', html
+        )
+        csrf = m.group(1) if m else ""
+
+        res = s.post(
+            BASE + "login",
+            json={
+                "username": os.environ.get("PAYLASIMLI_USER", ""),
+                "password": os.environ.get("PAYLASIMLI_PASS", ""),
+                "csrf_token": csrf,
+                "device_fingerprint": os.environ.get("PAYLASIMLI_FINGERPRINT", ""),
+            },
+            headers={"Origin": BASE.rstrip("/"), "Referer": BASE},
+            timeout=25,
+        )
+        return bool(res.json().get("success"))
     except Exception as e:
-        print(f"❌ Supabase hatası: {e}")
+        print("Giriş denemesinde hata:", e)
+        return False
 
-def get_peak_token():
-    if not PEAK_API_KEY: return None
-    try:
-        with Peak(api_key=PEAK_API_KEY) as client:
-            res = client.solve_turnstile(url=f"{BASE_URL}/", sitekey=TURNSTILE_SITEKEY)
-            return res.get("token") if isinstance(res, dict) else getattr(res, "token", None)
-    except Exception:
-        return None
 
-def main():
-    print(f"🚀 İşlem Başladı | Oyun: {APP_ID} | Platform: {PLATFORM.upper()}")
-    
-    token = get_peak_token()
-    if not token:
-        print("❌ Token alınamadı.")
-        send_to_supabase({"urun_id": URUN_ID, "error": "Turnstile token alınamadı."})
-        return
+# 3 kez giriş denemesi
+giris_basarili = False
+for deneme in range(1, 4):
+    if giris_yap():
+        giris_basarili = True
+        break
+    print(f"Giriş denemesi {deneme} başarısız.")
 
-    opts = Options()
-    opts.add_argument("--headless=new")
-    opts.add_argument("--no-sandbox")
-    opts.add_argument("--disable-dev-shm-usage")
-    opts.add_argument("--window-size=1920,1080")
+if not giris_basarili:
+    hata_msg = "Paylaşımlı Hesap botu giriş yapamadı. Lütfen sağlayıcı şifresini kontrol edin."
+    supabase_ayara_yaz({"hata": hata_msg, "at": datetime.now(timezone.utc).isoformat()})
+    sys.exit(1)
 
-    driver = webdriver.Chrome(options=opts)
-    try:
-        driver.get(BASE_URL)
-        time.sleep(5)
+# Guard kodunu çek
+yol = (
+    f"library/account/get-guard/{appid}"
+    if platform == "steam"
+    else f"library/account/get-guard/{appid}?platform={platform}"
+)
 
-        login_data = driver.execute_async_script("""
-            let user = arguments[0], pass = arguments[1], token = arguments[2], done = arguments[3];
-            fetch('/api/auth/login', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-                body: JSON.stringify({ username: user, password: pass, remember: true, turnstile: token })
-            }).then(res => res.json()).then(data => done(data)).catch(err => done({success: false, message: err.toString()}));
-        """, KULLANICI_ADI, SIFRE, token)
+try:
+    r = s.get(
+        BASE + yol,
+        headers={
+            "X-Requested-With": "XMLHttpRequest",
+            "Accept": "application/json",
+            "Referer": BASE + "library",
+        },
+        timeout=25,
+    )
+    veri = r.json()
+except Exception as e:
+    hata_msg = f"Kod isteğinde ağ hatası: {e}"
+    supabase_ayara_yaz({"hata": hata_msg, "at": datetime.now(timezone.utc).isoformat()})
+    sys.exit(1)
 
-        if not login_data or not login_data.get("success"):
-            hata = login_data.get("message", "Giriş başarısız.")
-            print(f"❌ {hata}")
-            send_to_supabase({"urun_id": URUN_ID, "error": hata})
-            return
+if not veri.get("success") or not veri.get("code"):
+    mesaj = veri.get("message") or "Kod alınamadı."
+    supabase_ayara_yaz({"hata": mesaj, "at": datetime.now(timezone.utc).isoformat()})
+    print("Kod alınamadı:", mesaj)
+    sys.exit(1)
 
-        time.sleep(2)
+# Başarılı kodu yaz: Frontend { code } anahtarını yakalayıp kopyalama butonunu açar
+kod = str(veri["code"]).strip()
+supabase_ayara_yaz({
+    "code": kod,
+    "remaining_time": int(veri.get("remaining_time") or 30),
+    "usage": veri.get("usage"),
+    "at": datetime.now(timezone.utc).isoformat(),
+})
 
-        # Endpoint Belirle
-        endpoint_map = {
-            "steam": f"/api/library/{APP_ID}/code",
-            "rockstar": f"/api/library/{APP_ID}/rockstar-code",
-            "ea": f"/api/library/{APP_ID}/ea-code",
-            "epic": f"/api/library/{APP_ID}/epic-code",
-            "ubisoft": f"/api/library/{APP_ID}/ubisoft-code",
-            "microsoft": f"/api/library/{APP_ID}/microsoft-code"
-        }
-        endpoint = endpoint_map.get(PLATFORM, f"/api/library/{APP_ID}/code")
-
-        code_data = driver.execute_async_script("""
-            let endpoint = arguments[0], done = arguments[1];
-            fetch(endpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({})
-            }).then(res => res.json()).then(data => done(data)).catch(err => done({success: false, message: err.toString()}));
-        """, endpoint)
-
-        if code_data and code_data.get("code"):
-            print(f"🎉 KOD ALINDI: {code_data.get('code')}")
-            send_to_supabase({
-                "urun_id": URUN_ID,
-                "code": code_data.get("code"),
-                "platform": PLATFORM,
-                "remaining_time": int(code_data.get("remaining_time") or 30),
-                "usage": code_data.get("usage")
-            })
-        else:
-            hata = code_data.get("message", "Kod alınamadı.")
-            print(f"❌ {hata}")
-            send_to_supabase({"urun_id": URUN_ID, "error": hata})
-
-    except Exception as e:
-        print(f"❌ Selenium Hatası: {e}")
-        send_to_supabase({"urun_id": URUN_ID, "error": f"Selenium Hatası: {str(e)}"})
-    finally:
-        driver.quit()
-
-if __name__ == "__main__":
-    main()
+print(f"İşlem tamamlandı, kod başarıyla iletildi: {kod}")
+sys.exit(0)
