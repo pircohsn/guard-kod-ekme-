@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       urun_id:
-        description: 'Site Urun ID (Site veritabanindaki urun ID)'
+        description: 'Site Urun ID'
         required: false
         default: '1'
       appid:
-        description: 'Steam / Oyun App ID (Orn: GTA V icin 271590)'
+        description: 'Steam / Oyun App ID'
         required: false
         default: '271590'
       platform:
@@ -26,14 +26,14 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install requests
-      - name: Kodu al ve veritabanina yaz
+      - name: Kodu al ve siteye yaz
         env:
           PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
           PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
           PAYLASIMLI_FINGERPRINT: ${{ secrets.PAYLASIMLI_FINGERPRINT }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          URUN_ID: ${{ github.event.inputs.urun_id }}
-          APP_ID: ${{ github.event.inputs.appid }}
-          PLATFORM: ${{ github.event.inputs.platform }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          URUN_ID: ${{ github.event.inputs.urun_id || '1' }}
+          APP_ID: ${{ github.event.inputs.appid || '271590' }}
+          PLATFORM: ${{ github.event.inputs.platform || 'steam' }}
         run: python main.py
