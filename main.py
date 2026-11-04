@@ -6,25 +6,22 @@ import urllib3
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.support.ui import WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 # ==========================================
-# SABİT GÖMÜLÜ BİLGİLER (Senin bilgilerin)
+# AYARLAR (Sabit gömülü bilgiler)
 # ==========================================
-KULLANICI_ADI = "pircohsn"  # Buraya kendi kullanıcı adını yaz
-SIFRE = "526526hsnHSN"      # Buraya kendi şifreni yaz
-PEAK_API_KEY = os.environ.get("PEAK_API_KEY", "") # Bunu GitHub Secret'tan alıyoruz
-
+KULLANICI_ADI = "pircohsn"
+SIFRE = "526526hsnHSN"
 APP_ID = os.environ.get("APP_ID", "1174180")
 PLATFORM = os.environ.get("PLATFORM", "steam").lower()
 URUN_ID = int(os.environ.get("URUN_ID", "12"))
 
 BASE_URL = "https://paylasimlihesap.com"
-TURNSTILE_SITEKEY = "0x4AAAAAACerp2EXb9B5yC55"
+PEAK_API_KEY = os.environ.get("PEAK_API_KEY", "")
 
+# Supabase Bağlantısı
 SUPABASE_URL = os.environ.get("SUPABASE_FUNCTION_URL", "")
 SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "")
 
@@ -39,31 +36,29 @@ def send_to_supabase(payload):
     except Exception as e:
         print(f"❌ Supabase hatası: {e}")
 
-def turnstile_coz():
+def get_turnstile_token():
+    """Peak API ile token almayı dener, olmazsa None döner."""
     if not PEAK_API_KEY:
-        print("⚠️ PEAK_API_KEY yok.")
         return None
     try:
-        # Peak REST API ile çöz
         r = requests.post(
             "https://api.peak.fo/solve",
             headers={"X-API-Key": PEAK_API_KEY, "Content-Type": "application/json"},
-            json={"type": "turnstile", "url": f"{BASE_URL}/", "sitekey": TURNSTILE_SITEKEY},
+            json={"type": "turnstile", "url": f"{BASE_URL}/", "sitekey": "0x4AAAAAACerp2EXb9B5yC55"},
             timeout=45
         )
         data = r.json()
         token = data.get("token") or (data.get("solution") or {}).get("token")
         if token:
-            print("✅ Turnstile çözüldü.")
+            print("✅ Turnstile Peak API ile çözüldü.")
             return token
     except Exception as e:
-        print(f"⚠️ Turnstile hatası: {e}")
+        print(f"⚠️ Peak API hatası: {e}")
     return None
 
 def main():
     print(f"🚀 İşlem Başladı | Oyun: {APP_ID} | Platform: {PLATFORM.upper()}")
-
-    print("🌐 Selenium Chrome başlatılıyor...")
+    
     opts = Options()
     opts.add_argument("--headless=new")
     opts.add_argument("--no-sandbox")
@@ -72,43 +67,43 @@ def main():
     
     driver = webdriver.Chrome(options=opts)
     try:
+        print("🌐 Siteye gidiliyor...")
         driver.get(BASE_URL)
         time.sleep(5)
-        
-        # 1. Giriş modalını aç
+
+        # Turnstile token'ı almayı dene
+        token = get_turnstile_token()
+
+        # Giriş modalını aç (gerekirse)
         driver.execute_script("""
             let btn = document.querySelector('[data-auth-open="giris"]') || document.querySelector('a[href*="login"]');
             if (btn) btn.click();
         """)
         time.sleep(2)
 
-        # 2. Turnstile token al
-        token = turnstile_coz()
-        if not token:
-            print("❌ Turnstile token alınamadı.")
-            return
-
-        # 3. Formu doldur (Gömülü bilgilerle)
         print("Form dolduruluyor...")
+        # Kullanıcı adı ve şifreyi doldur
         driver.execute_script("""
-            let u = document.querySelector('#m-login-user') || document.querySelector('input[name="username"]') || document.querySelector('input[type="text"]');
+            let u = document.querySelector('input[name="username"]') || document.querySelector('input[type="text"]');
             if (u) {
                 u.value = arguments[0];
                 u.dispatchEvent(new Event('input', { bubbles: true }));
-                u.dispatchEvent(new Event('change', { bubbles: true }));
             }
-            let p = document.querySelector('#m-login-pass') || document.querySelector('input[name="password"]') || document.querySelector('input[type="password"]');
+            let p = document.querySelector('input[name="password"]') || document.querySelector('input[type="password"]');
             if (p) {
                 p.value = arguments[1];
                 p.dispatchEvent(new Event('input', { bubbles: true }));
-                p.dispatchEvent(new Event('change', { bubbles: true }));
             }
-            let t = document.querySelector('[name="cf-turnstile-response"]');
-            if (t) t.value = arguments[2];
-        """, KULLANICI_ADI, SIFRE, token)
+        """, KULLANICI_ADI, SIFRE)
 
-        # 4. Giriş butonuna tıkla
-        print("Giriş yapılıyor...")
+        # Eğer Peak'ten token alındıysa forma yaz
+        if token:
+            driver.execute_script(f"""
+                let t = document.querySelector('[name="cf-turnstile-response"]');
+                if (t) t.value = '{token}';
+            """)
+
+        print("Giriş butonuna basılıyor...")
         driver.execute_script("""
             let btn = document.querySelector('.auth-submit') || document.querySelector('button[type="submit"]');
             if (btn) {
@@ -119,23 +114,20 @@ def main():
             }
         """)
         
-        # 5. Girişin bitmesini bekle
+        # Girişin tamamlanması için bekle
         print("Girişin tamamlanması bekleniyor (10 saniye)...")
         time.sleep(10)
 
-        # 6. Girişin başarılı olup olmadığını kontrol et
+        # Girişin başarılı olup olmadığını kontrol et
         if driver.find_elements(By.CSS_SELECTOR, "input[type='password']"):
-            print("❌ Giriş başarısız! Şifre veya kullanıcı adı hatalı olabilir.")
+            print("❌ Giriş başarısız! Kullanıcı adı/şifre hatalı veya site bot olarak algıladı.")
+            driver.quit()
             return
 
-        print("✅ Giriş başarılı! Kütüphaneye gidiliyor...")
-        driver.get(BASE_URL + "/kutuphane")
-        time.sleep(3)
-
-        # 7. Kodu çek
-        print("🔑 Guard kodu talep ediliyor (Selenium içinden)...")
-        endpoint = f"/api/library/{APP_ID}/code" if PLATFORM == "steam" else f"/api/library/{APP_ID}/{PLATFORM}-code"
+        print("✅ Giriş başarılı! Kodu çekiyor...")
         
+        # Kodu çek
+        endpoint = f"/api/library/{APP_ID}/code" if PLATFORM == "steam" else f"/api/library/{APP_ID}/{PLATFORM}-code"
         code_data = driver.execute_async_script("""
             let endpoint = arguments[0];
             let done = arguments[1];
@@ -162,7 +154,7 @@ def main():
             print(f"❌ Kod alınamadı: {code_data}")
             
     except Exception as e:
-        print(f"❌ Hata: {e}")
+        print(f"❌ Selenium Hatası: {e}")
     finally:
         driver.quit()
 
