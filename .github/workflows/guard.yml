@@ -19,22 +19,23 @@ on:
 jobs:
   fetch_code:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install requests
+      
+      # Selenium ve requests kütüphanelerini kuruyoruz
+      - run: pip install requests selenium
+      
       - name: Kodu al ve siteye gönder
         env:
           PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
           PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
           PAYLASIMLI_FINGERPRINT: ${{ secrets.PAYLASIMLI_FINGERPRINT }}
-          # Supabase Veritabanı Bağlantısı
           SUPABASE_FUNCTION_URL: "https://dcmqudwbotykavwfoemj.supabase.co/functions/v1/webhook-al"
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          # Parametreler
           URUN_ID: ${{ github.event.inputs.urun_id || '12' }}
           APP_ID: ${{ github.event.inputs.appid || '1174180' }}
           PLATFORM: ${{ github.event.inputs.platform || 'steam' }}
