@@ -68,7 +68,7 @@ def kodu_cek(cookie):
     try:
         r_acc = requests.post(f"{BASE_URL}/api/library/{APP_ID}/account", headers=headers, json={}, timeout=15)
         if r_acc.status_code in [401, 403]:
-            return None # Çerez ölmüş
+            return None
             
         r_code = requests.post(f"{BASE_URL}/api/library/{APP_ID}/code", headers=headers, json={}, timeout=15)
         return r_code.json()
@@ -119,12 +119,10 @@ def main():
 
     print(f"🚀 Başladı | Oyun: {APP_ID} | Platform: {PLATFORM.upper()}")
     
-    # 1. Mevcut çerezle dene
     veri = None
     if COOKIE_STRING:
         veri = kodu_cek(COOKIE_STRING)
         
-    # 2. Çerez öldüyse veya yoksa Selenium'a geç
     if veri is None:
         yeni_cookie = selenium_ile_giris()
         if yeni_cookie:
@@ -133,7 +131,6 @@ def main():
             supabase_yaz(URUN_ID, {"error": "Çerez yenilenemedi."})
             return
 
-    # 3. Sonucu kontrol et ve yaz
     if veri and veri.get("success") and veri.get("code"):
         print(f"🎉 KOD ALINDI: {veri.get('code')}")
         supabase_yaz(URUN_ID, {"code": veri.get("code")})
