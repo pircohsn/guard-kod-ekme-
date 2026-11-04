@@ -12,7 +12,7 @@ on:
         required: false
         default: '1174180'
       platform:
-        description: 'Platform'
+        description: 'Platform (steam, rockstar, ea, epic, ubisoft, microsoft)'
         required: false
         default: 'steam'
 
@@ -25,10 +25,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      
       - name: Paketleri Kur
         run: pip install requests urllib3 selenium peak-client
-      
       - name: Kodu al ve siteye gonder
         env:
           PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
