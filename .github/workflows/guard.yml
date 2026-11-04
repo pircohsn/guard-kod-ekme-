@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       urun_id:
-        description: 'Ürün ID'
+        description: 'Ürün ID / Steam App ID'
         required: true
       platform:
-        description: 'Platform'
+        description: 'Platform (steam / rockstar)'
         required: true
         default: 'steam'
 
