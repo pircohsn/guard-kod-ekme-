@@ -49,7 +49,6 @@ def turnstile_coz(sitekey: str) -> str | None:
     
     print(f"Peak API istegi atiliyor: {peak_url}")
     try:
-        # PROXY ALANI EKLENDI (Peak API icin zorunlu)
         payload = {
             "task_type": "turnstiletask",
             "url": f"{BASE_URL}/",
@@ -191,14 +190,25 @@ def main() -> int:
             response = kod_iste(session, app_id)
 
         if not response.ok:
-            return hata_yaz(urun_id, f"API Hatasi (HTTP {response.status_code}).")
+            if response.status_code == 429:
+                try:
+                    hata_verisi = response.json()
+                    hata_mesaji = hata_verisi.get("message", "Bu oyun için kod hakkınız doldu. Yeni kod için beklemeniz gerekiyor.")
+                    return hata_yaz(urun_id, hata_mesaji) # API'den gelen mesaji yaz
+                except:
+                    return hata_yaz(urun_id, "Bu oyun için kod hakkınız doldu. Yeni kod için beklemeniz gerekiyor.")
+            else:
+                return hata_yaz(urun_id, f"API Hatasi (HTTP {response.status_code}).")
 
         veri = response.json()
         if not veri.get("success") or not veri.get("code"):
             return hata_yaz(urun_id, str(veri.get("message", "Kod alinamadi."))[:300])
 
         kod = str(veri.get("code")).strip()
-        supabase_yaz(urun_id, {"code": kod})
+        supabase_yaz(urun_id, {
+            "code": kod,
+            "usage": veri.get("usage")
+        })
         print(f"KOD ALINDI: {kod}")
 
     except Exception as e:
