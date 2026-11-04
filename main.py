@@ -1,12 +1,3 @@
-"""Paylaşımlı Hesap'tan guard kodu alıp Supabase'e kaydeder.
-
-Çerez geçersizse (401/403) Selenium + Peak API ile Cloudflare Turnstile çözülüp
-otomatik yeniden giriş yapılır ve yeni çerezle kod tekrar istenir.
-
-GitHub Secrets: PAYLASIMLI_COOKIE, PAYLASIMLI_USERNAME, PAYLASIMLI_PASSWORD,
-PEAK_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
-"""
-
 import os
 import re
 import sys
@@ -22,10 +13,9 @@ USER_AGENT = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
-
 def supabase_yaz(urun_id: int, deger: dict[str, str]) -> None:
     supabase_url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
-    service_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    service_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or os.environ.get("SUPABASE_SERVICE_KEY", "")
     if not supabase_url or not service_key:
         raise RuntimeError("SUPABASE_URL veya SUPABASE_SERVICE_ROLE_KEY tanımlı değil.")
 
@@ -49,7 +39,6 @@ def supabase_yaz(urun_id: int, deger: dict[str, str]) -> None:
     if not response.ok:
         raise RuntimeError(f"Supabase kayıt isteği başarısız (HTTP {response.status_code}).")
 
-
 def hata_yaz(urun_id: int, mesaj: str) -> int:
     print(mesaj, file=sys.stderr)
     if urun_id > 0:
@@ -58,7 +47,6 @@ def hata_yaz(urun_id: int, mesaj: str) -> int:
         except (requests.RequestException, RuntimeError) as error:
             print(f"Hata Supabase'e kaydedilemedi: {error}", file=sys.stderr)
     return 1
-
 
 def api_hata(response: requests.Response, islem: str) -> str:
     if response.status_code == 429:
@@ -73,22 +61,7 @@ def api_hata(response: requests.Response, islem: str) -> str:
         return "Paylaşımlı Hesap oturumu geçersiz veya süresi dolmuş. PAYLASIMLI_COOKIE değerini yenileyin."
     return f"{islem} başarısız (HTTP {response.status_code})."
 
-
-def api_basarisiz(response: requests.Response) -> bool:
-    try:
-        veri = response.json()
-    except requests.exceptions.JSONDecodeError:
-        return False
-    return isinstance(veri, dict) and veri.get("success") is False
-
-
-# ---------------------------------------------------------------------------
-# Otomatik çerez yenileme: Selenium + Peak API (Cloudflare Turnstile)
-# ---------------------------------------------------------------------------
-
-
 def turnstile_coz(sitekey: str) -> str | None:
-    """Peak API ile Turnstile token'ı üretir (createTask -> getTaskResult döngüsü)."""
     peak_key = os.environ.get("PEAK_API_KEY", "").strip()
     peak_url = os.environ.get("PEAK_API_URL", "https://api.peakapi.com").strip().rstrip("/")
     if not peak_key:
@@ -127,12 +100,10 @@ def turnstile_coz(sitekey: str) -> str | None:
         print(f"Peak API bağlantı hatası: {error}", file=sys.stderr)
     return None
 
-
 def yeni_cerez_al() -> str | None:
-    """Selenium ile giriş sayfasını açar, Turnstile'ı Peak API ile çözer,
-    token'ı forma enjekte edip giriş yapar ve yeni oturum çerezini döndürür."""
-    kullanici = os.environ.get("PAYLASIMLI_USERNAME", "").strip()
-    sifre = os.environ.get("PAYLASIMLI_PASSWORD", "").strip()
+    # Hem USERNAME hem de USER değişkenlerini kontrol et
+    kullanici = os.environ.get("PAYLASIMLI_USERNAME") or os.environ.get("PAYLASIMLI_USER", "").strip()
+    sifre = os.environ.get("PAYLASIMLI_PASSWORD") or os.environ.get("PAYLASIMLI_PASS", "").strip()
     if not kullanici or not sifre:
         print("PAYLASIMLI_USERNAME / PAYLASIMLI_PASSWORD tanımlı değil.", file=sys.stderr)
         return None
@@ -158,7 +129,6 @@ def yeni_cerez_al() -> str | None:
         surucu = webdriver.Chrome(options=secenekler)
         surucu.get(f"{BASE_URL}/giris")
 
-        # Turnstile sitekey'ini sayfadan oku
         sitekey = surucu.execute_script(
             "const el = document.querySelector('.cf-turnstile[data-sitekey], [data-sitekey]');"
             "return el ? el.getAttribute('data-sitekey') : null;"
@@ -171,7 +141,6 @@ def yeni_cerez_al() -> str | None:
         if not token:
             return None
 
-        # Token'ı forma enjekte et ve alanları doldur
         surucu.execute_script(
             "let el = document.querySelector('[name=\"cf-turnstile-response\"]');"
             "if (!el) {"
@@ -192,7 +161,6 @@ def yeni_cerez_al() -> str | None:
         sifre_alani.clear()
         sifre_alani.send_keys(sifre)
 
-        # Giriş isteğini API üzerinden gönder (ağ kaydındaki yapıyla aynı)
         giris = requests.post(
             f"{BASE_URL}/api/auth/login",
             headers={
@@ -209,7 +177,6 @@ def yeni_cerez_al() -> str | None:
             print(f"Otomatik giriş başarısız (HTTP {giris.status_code}).", file=sys.stderr)
             return None
 
-        # Set-Cookie + tarayıcı çerezlerini (cf_clearance vb.) birleştir
         parcalar: dict[str, str] = {}
         for c in giris.cookies:
             parcalar[c.name] = c.value
@@ -219,18 +186,12 @@ def yeni_cerez_al() -> str | None:
             print("Giriş sonrası çerez alınamadı.", file=sys.stderr)
             return None
         return "; ".join(f"{k}={v}" for k, v in parcalar.items())
-    except Exception as error:  # Selenium hataları dahil
+    except Exception as error:
         print(f"Çerez yenileme hatası: {error}", file=sys.stderr)
         return None
     finally:
         if surucu is not None:
             surucu.quit()
-
-
-# ---------------------------------------------------------------------------
-# Ana akış
-# ---------------------------------------------------------------------------
-
 
 def oturum_olustur(cookie: str) -> requests.Session:
     session = requests.Session()
@@ -246,9 +207,7 @@ def oturum_olustur(cookie: str) -> requests.Session:
     )
     return session
 
-
 def kod_iste(session: requests.Session, app_id: str) -> requests.Response:
-    """Ağ kaydındaki sıra: kütüphane -> hesap -> kod."""
     library = session.get(f"{BASE_URL}/api/library", timeout=30, allow_redirects=False)
     if not library.ok:
         return library
@@ -266,7 +225,6 @@ def kod_iste(session: requests.Session, app_id: str) -> requests.Response:
         timeout=30,
         allow_redirects=False,
     )
-
 
 def main() -> int:
     try:
@@ -286,7 +244,6 @@ def main() -> int:
     try:
         response = kod_iste(session, app_id) if session else None
 
-        # Çerez geçersizse Selenium + Peak API ile otomatik yenile
         if response is None or response.status_code in (401, 403):
             print("Çerez geçersiz, otomatik yenileme deneniyor...", file=sys.stderr)
             yeni_cookie = yeni_cerez_al()
@@ -324,7 +281,6 @@ def main() -> int:
 
     print("Guard kodu Supabase'e kaydedildi.")
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())
