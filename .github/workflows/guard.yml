@@ -1,54 +1,35 @@
-name: Paylasimli Hesap Guard Kodunu Al
+name: Get Guard Code
 
 on:
-  repository_dispatch:
-    types:
-      - paylasimli_guard
-
-permissions:
-  contents: read
-
-concurrency:
-  group: paylasimli-guard-${{ github.event.client_payload.urun_id }}
-  cancel-in-progress: false
+  workflow_dispatch:
+    inputs:
+      urun_id:
+        description: "Site Ürün ID"
+        required: true
+      appid:
+        description: "Steam App ID"
+        required: true
+      platform:
+        description: "Platform (steam / rockstar / ea / epic / ubisoft / microsoft)"
+        required: true
+        default: "steam"
 
 jobs:
   fetch_code:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-
     steps:
-      - name: Depoyu indir
-        uses: actions/checkout@v4
-
-      - name: Python kur
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-
-      - name: Gerekli paketi kur
-        run: python -m pip install --disable-pip-version-check requests
-
-      - name: Gelen bilgileri kontrol et
+      - run: pip install requests
+      - name: Kodu al ve siteye gönder
         env:
-          URUN_ID: ${{ github.event.client_payload.urun_id }}
-          APP_ID: ${{ github.event.client_payload.appid }}
-          PLATFORM: ${{ github.event.client_payload.platform }}
-        run: |
-          test -n "$URUN_ID" || (echo "urun_id eksik" && exit 1)
-          test -n "$APP_ID" || (echo "appid eksik" && exit 1)
-          test -n "$PLATFORM" || (echo "platform eksik" && exit 1)
-
-      - name: Guard kodunu al ve Supabase'e kaydet
-        env:
-          PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
-          PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
-          PAYLASIMLI_FINGERPRINT: ${{ secrets.PAYLASIMLI_FINGERPRINT }}
+          PAYLASIMLI_COOKIE: ${{ secrets.PAYLASIMLI_COOKIE }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-
-          URUN_ID: ${{ github.event.client_payload.urun_id }}
-          APP_ID: ${{ github.event.client_payload.appid }}
-          PLATFORM: ${{ github.event.client_payload.platform }}
-
+          URUN_ID: ${{ github.event.inputs.urun_id }}
+          APP_ID: ${{ github.event.inputs.appid }}
+          PLATFORM: ${{ github.event.inputs.platform }}
         run: python main.py
