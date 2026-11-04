@@ -12,7 +12,7 @@ on:
         required: false
         default: '1174180'
       platform:
-        description: 'Platform (steam, rockstar, ea, epic, ubisoft, microsoft)'
+        description: 'Platform'
         required: false
         default: 'steam'
 
@@ -25,13 +25,20 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      
       - name: Paketleri Kur
         run: pip install requests urllib3 selenium peak-client
+      
       - name: Kodu al ve siteye gonder
         env:
+          PAYLASIMLI_COOKIE: ${{ secrets.PAYLASIMLI_COOKIE }}
           PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
+          PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
+          PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
+          # SUPABASE DEĞİŞKENLERİ (Bunlar eksikti, eklendi)
           SUPABASE_FUNCTION_URL: ${{ secrets.SUPABASE_FUNCTION_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          # Dinamik Değerler
           URUN_ID: ${{ github.event.inputs.urun_id || '12' }}
           APP_ID: ${{ github.event.inputs.appid || '1174180' }}
           PLATFORM: ${{ github.event.inputs.platform || 'steam' }}
