@@ -1,351 +1,151 @@
-"""
-Paylaşımlı Hesap Guard kodunu otomatik alır ve Supabase'e kaydeder.
-
-GitHub Secrets:
-PAYLASIMLI_USER
-PAYLASIMLI_PASS
-SUPABASE_URL
-SUPABASE_SERVICE_ROLE_KEY
-
-Opsiyonel:
-PAYLASIMLI_FINGERPRINT
-"""
+"""Paylaşımlı Hesap guard kodunu alıp ayarlar tablosuna yazar."""
 
 import os
 import re
 import sys
+
 import requests
 
 BASE_URL = "https://paylasimlihesap.com"
-
-TIMEOUT = (10, 30)
-
-USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/131.0.0.0 Safari/537.36"
+PLATFORMLAR = {"steam", "rockstar", "ea", "epic", "ubisoft", "microsoft"}
+UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
-ALLOWED_PLATFORMS = {
-    "steam",
-    "rockstar",
-    "ea",
-    "epic",
-    "ubisoft",
-    "microsoft",
-}
 
+def supabase_yaz(urun_id, deger):
+    url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+    anahtar = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not url or not anahtar:
+        raise RuntimeError("SUPABASE_URL veya SUPABASE_SERVICE_ROLE_KEY tanımlı değil.")
 
-def required_env(name):
-    value = os.environ.get(name, "").strip()
-
-    if not value:
-        raise RuntimeError(f"Eksik GitHub Secret: {name}")
-
-    return value
-
-
-def payload_env(name):
-    value = os.environ.get(name, "").strip()
-
-    if not value:
-        raise RuntimeError(f"GitHub isteğinde {name} bilgisi eksik.")
-
-    return value
-
-
-def supabase_write(urun_id, value):
-    """
-    Supabase public.ayarlar tablosuna:
-    anahtar = kod_<urun_id>
-    deger = {"code": "..."} veya {"error": "..."}
-    """
-
-    supabase_url = required_env("SUPABASE_URL").rstrip("/")
-    service_key = required_env("SUPABASE_SERVICE_ROLE_KEY")
-
-    response = requests.post(
-        f"{supabase_url}/rest/v1/ayarlar",
-        params={
-            "on_conflict": "anahtar"
-        },
+    yanit = requests.post(
+        f"{url}/rest/v1/ayarlar",
+        params={"on_conflict": "anahtar"},
         headers={
-            "apikey": service_key,
-            "Authorization": f"Bearer {service_key}",
+            "apikey": anahtar,
+            "Authorization": f"Bearer {anahtar}",
             "Content-Type": "application/json",
             "Prefer": "resolution=merge-duplicates,return=minimal",
         },
-        json=[
-            {
-                "anahtar": f"kod_{urun_id}",
-                "deger": value,
-            }
-        ],
-        timeout=TIMEOUT,
+        json=[{"anahtar": f"kod_{urun_id}", "deger": deger}],
+        timeout=30,
     )
-
-    if not response.ok:
-        raise RuntimeError(
-            f"Supabase kayıt hatası: HTTP {response.status_code}"
-        )
+    if not yanit.ok:
+        raise RuntimeError(f"Supabase kayıt isteği başarısız (HTTP {yanit.status_code}).")
 
 
-def create_session():
-    session = requests.Session()
-
-    session.headers.update({
-        "User-Agent": USER_AGENT,
-        "Accept-Language": "tr-TR,tr;q=0.9",
-    })
-
-    return session
+def hata_yaz(mesaj, urun_id):
+    print(mesaj, file=sys.stderr)
+    if urun_id > 0:
+        try:
+            supabase_yaz(urun_id, {"error": mesaj})
+        except (requests.RequestException, RuntimeError) as error:
+            print(f"Hata Supabase'e yazılamadı: {error}", file=sys.stderr)
 
 
-def get_csrf_token(session):
-    response = session.get(
-        f"{BASE_URL}/",
-        timeout=TIMEOUT,
-    )
-
-    response.raise_for_status()
-
-    html = response.text
-
-    patterns = [
-        r'<meta[^>]+name=["\']csrf[-_]token["\'][^>]+content=["\']([^"\']+)["\']',
-        r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+name=["\']csrf[-_]token["\']',
-        r'name=["\']csrf_token["\'][^>]*value=["\']([^"\']+)["\']',
-    ]
-
-    for pattern in patterns:
-        match = re.search(
-            pattern,
-            html,
-            re.IGNORECASE,
-        )
-
-        if match:
-            return match.group(1)
-
-    return ""
+def api_hata(yanit, islem):
+    if yanit.status_code == 429:
+        return "Paylaşımlı Hesap çok fazla istek aldı (HTTP 429). Biraz sonra tekrar deneyin."
+    if yanit.status_code in (401, 403):
+        return "Paylaşımlı Hesap oturumu geçersiz veya süresi dolmuş. PAYLASIMLI_COOKIE değerini yenileyin."
+    return f"{islem} başarısız (HTTP {yanit.status_code})."
 
 
-def login(session):
-    username = required_env("PAYLASIMLI_USER")
-    password = required_env("PAYLASIMLI_PASS")
-
-    csrf = get_csrf_token(session)
-
-    response = session.post(
-        f"{BASE_URL}/api/auth/login",
-        json={
-            "username": username,
-            "password": password,
-            "csrf_token": csrf,
-            "device_fingerprint": os.environ.get(
-                "PAYLASIMLI_FINGERPRINT",
-                "",
-            ).strip(),
-        },
-        headers={
-            "Origin": BASE_URL,
-            "Referer": f"{BASE_URL}/",
-            "Accept": "application/json",
-        },
-        timeout=TIMEOUT,
-    )
-
-    response.raise_for_status()
-
+def api_basarisiz_mi(yanit):
     try:
-        data = response.json()
-    except ValueError:
-        raise RuntimeError("Giriş servisi geçerli JSON döndürmedi.")
-
-    if not isinstance(data, dict) or not data.get("success"):
-        message = (
-            data.get("message")
-            if isinstance(data, dict)
-            else None
-        )
-
-        raise RuntimeError(
-            str(message or "Paylaşımlı Hesap girişi başarısız.")[:250]
-        )
-
-    print("Paylaşımlı Hesap giriş başarılı.")
-
-
-def session_expired(response):
-    if response.status_code in (401, 419):
-        return True
-
-    try:
-        data = response.json()
-    except ValueError:
-        return response.status_code == 403
-
-    if isinstance(data, dict):
-        message = " ".join(
-            str(data.get(key, ""))
-            for key in ("message", "error", "hata")
-        ).lower()
-
-        markers = [
-            "unauthorized",
-            "unauthenticated",
-            "session",
-            "oturum",
-            "login",
-            "giriş yap",
-            "giris yap",
-            "expired",
-            "token",
-        ]
-
-        return any(marker in message for marker in markers)
-
-    return False
-
-
-def get_guard_code(session, appid, platform):
-    return session.get(
-        f"{BASE_URL}/api/library/{appid}/code",
-        params={
-            "platform": platform,
-        },
-        headers={
-            "X-Requested-With": "XMLHttpRequest",
-            "Accept": "application/json",
-            "Referer": f"{BASE_URL}/library",
-        },
-        timeout=TIMEOUT,
-    )
-
-
-def fetch_code(appid, platform):
-    # Her workflow çalışmasında yeni oturum oluştur.
-    session = create_session()
-
-    login(session)
-
-    response = get_guard_code(
-        session,
-        appid,
-        platform,
-    )
-
-    # Oturum geçersizse yeniden giriş yap ve tekrar dene.
-    if session_expired(response):
-        print("Oturum geçersiz. Yeniden giriş yapılıyor.")
-
-        session.close()
-
-        session = create_session()
-
-        login(session)
-
-        response = get_guard_code(
-            session,
-            appid,
-            platform,
-        )
-
-    response.raise_for_status()
-
-    try:
-        data = response.json()
-    except ValueError:
-        raise RuntimeError("Guard servisi geçerli JSON döndürmedi.")
-
-    if not isinstance(data, dict) or not data.get("success"):
-        message = (
-            data.get("message")
-            if isinstance(data, dict)
-            else None
-        )
-
-        raise RuntimeError(
-            str(message or "Guard kodu alınamadı.")[:250]
-        )
-
-    code = data.get("code")
-
-    if not isinstance(code, str) or not code.strip():
-        raise RuntimeError("Guard kodu boş döndü.")
-
-    return code.strip()
+        veri = yanit.json()
+    except requests.exceptions.JSONDecodeError:
+        return False
+    return isinstance(veri, dict) and veri.get("success") is False
 
 
 def main():
-    urun_id = 0
+    urun_metni = os.environ.get("URUN_ID", "").strip()
+    app_id = os.environ.get("APP_ID", "").strip()
+    platform = os.environ.get("PLATFORM", "steam").strip().lower()
+    cookie = os.environ.get("PAYLASIMLI_COOKIE", "").strip()
 
     try:
-        # Ürün bilgileri GitHub repository_dispatch payload'ından gelir.
-        urun_id_raw = payload_env("URUN_ID")
-        appid = payload_env("APP_ID")
-        platform = payload_env("PLATFORM").lower()
+        urun_id = int(urun_metni)
+    except ValueError:
+        urun_id = 0
 
-        if not urun_id_raw.isdigit():
-            raise RuntimeError("Ürün ID geçersiz.")
-
-        urun_id = int(urun_id_raw)
-
-        if urun_id <= 0:
-            raise RuntimeError("Ürün ID geçersiz.")
-
-        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", appid):
-            raise RuntimeError("App ID geçersiz.")
-
-        if platform not in ALLOWED_PLATFORMS:
-            raise RuntimeError("Desteklenmeyen platform.")
-
-        print(f"Ürün ID: {urun_id}")
-        print(f"App ID: {appid}")
-        print(f"Platform: {platform}")
-
-        code = fetch_code(
-            appid,
-            platform,
-        )
-
-        supabase_write(
-            urun_id,
-            {
-                "code": code,
-            },
-        )
-
-        print("Guard kodu Supabase'e kaydedildi.")
-
-        return 0
-
-    except Exception as exc:
-        message = str(exc).strip()[:300] or "Bilinmeyen hata."
-
-        print(
-            f"İşlem başarısız: {message}",
-            file=sys.stderr,
-        )
-
-        if urun_id > 0:
-            try:
-                supabase_write(
-                    urun_id,
-                    {
-                        "error": message,
-                    },
-                )
-
-                print("Hata bilgisi Supabase'e kaydedildi.")
-
-            except Exception as write_error:
-                print(
-                    f"Hata Supabase'e yazılamadı: {str(write_error)[:200]}",
-                    file=sys.stderr,
-                )
-
+    if urun_id <= 0 or not app_id.isdigit() or platform not in PLATFORMLAR:
+        hata_yaz("Ürün, AppID veya platform bilgisi geçersiz.", urun_id)
         return 1
+    if not cookie:
+        hata_yaz("PAYLASIMLI_COOKIE tanımlı değil.", urun_id)
+        return 1
+
+    oturum = requests.Session()
+    oturum.headers.update(
+        {
+            "User-Agent": UA,
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "Origin": BASE_URL,
+            "Referer": f"{BASE_URL}/",
+            "Cookie": cookie,
+        }
+    )
+
+    try:
+        kutuphane = oturum.get(f"{BASE_URL}/api/library", timeout=30, allow_redirects=False)
+        if not kutuphane.ok:
+            hata_yaz(api_hata(kutuphane, "Kütüphane kontrolü"), urun_id)
+            return 1
+
+        hesap = oturum.post(
+            f"{BASE_URL}/api/library/{app_id}/account",
+            json={},
+            timeout=30,
+            allow_redirects=False,
+        )
+        if not hesap.ok:
+            hata_yaz(api_hata(hesap, "Hesap kontrolü"), urun_id)
+            return 1
+        if api_basarisiz_mi(hesap):
+            hata_yaz("Paylaşımlı Hesap bu AppID için hesap bilgisi vermedi.", urun_id)
+            return 1
+
+        yanit = oturum.post(
+            f"{BASE_URL}/api/library/{app_id}/code",
+            json={},
+            timeout=30,
+            allow_redirects=False,
+        )
+        if not yanit.ok:
+            hata_yaz(api_hata(yanit, "Guard kodu alma"), urun_id)
+            return 1
+
+        try:
+            veri = yanit.json()
+        except requests.exceptions.JSONDecodeError:
+            hata_yaz("Paylaşımlı Hesap geçersiz JSON yanıtı verdi.", urun_id)
+            return 1
+
+        if not isinstance(veri, dict) or veri.get("success") is not True:
+            mesaj = veri.get("message") if isinstance(veri, dict) else None
+            hata_yaz(str(mesaj or "Paylaşımlı Hesap guard kodu veremedi."), urun_id)
+            return 1
+
+        kod = str(veri.get("code") or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9-]{3,32}", kod):
+            hata_yaz("Paylaşımlı Hesap yanıtında geçerli guard kodu bulunamadı.", urun_id)
+            return 1
+
+        supabase_yaz(urun_id, {"code": kod})
+    except requests.RequestException:
+        hata_yaz("Paylaşımlı Hesap veya Supabase bağlantı hatası.", urun_id)
+        return 1
+    except RuntimeError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+
+    print("Guard kodu Supabase'e kaydedildi.")
+    return 0
 
 
 if __name__ == "__main__":
