@@ -5,13 +5,15 @@ on:
     inputs:
       urun_id:
         description: 'Site Ürün ID'
-        required: true
+        required: false
+        default: '0'
       appid:
         description: 'Steam App ID'
-        required: true
+        required: false
+        default: '730'
       platform:
-        description: 'Platform (steam / rockstar / ea / epic / ubisoft / microsoft)'
-        required: true
+        description: 'Platform'
+        required: false
         default: 'steam'
 
 jobs:
@@ -31,7 +33,7 @@ jobs:
           PAYLASIMLI_FINGERPRINT: ${{ secrets.PAYLASIMLI_FINGERPRINT }}
           SITE_WEBHOOK_URL: "https://steam-site-6.lovable.app/api/public/webhook-al"
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
-          URUN_ID: ${{ github.event.inputs.urun_id }}
-          APP_ID: ${{ github.event.inputs.appid }}
-          PLATFORM: ${{ github.event.inputs.platform }}
+          URUN_ID: ${{ github.event.inputs.urun_id || '0' }}
+          APP_ID: ${{ github.event.inputs.appid || '730' }}
+          PLATFORM: ${{ github.event.inputs.platform || 'steam' }}
         run: python main.py
