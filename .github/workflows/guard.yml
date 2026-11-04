@@ -6,11 +6,11 @@ on:
       urun_id:
         description: 'Site Ürün ID'
         required: false
-        default: '0'
+        default: '12'
       appid:
         description: 'Steam App ID'
         required: false
-        default: '730'
+        default: '1174180'
       platform:
         description: 'Platform'
         required: false
@@ -31,9 +31,10 @@ jobs:
           PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
           PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
           PAYLASIMLI_FINGERPRINT: ${{ secrets.PAYLASIMLI_FINGERPRINT }}
-          SITE_WEBHOOK_URL: "https://steam-site-6.lovable.app/api/public/webhook-al"
-          WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
-          URUN_ID: ${{ github.event.inputs.urun_id || '0' }}
-          APP_ID: ${{ github.event.inputs.appid || '730' }}
+          # SUPABASE EDGE FUNCTION (Lovable webhook yerine)
+          SUPABASE_FUNCTION_URL: "https://dcmqudwbotykavwfoemj.supabase.co/functions/v1/webhook-al"
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          URUN_ID: ${{ github.event.inputs.urun_id || '12' }}
+          APP_ID: ${{ github.event.inputs.appid || '1174180' }}
           PLATFORM: ${{ github.event.inputs.platform || 'steam' }}
         run: python main.py
