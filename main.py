@@ -17,14 +17,11 @@ KULLANICI_ADI = os.environ.get("PAYLASIMLI_USER") or "pircohsn"
 SIFRE = os.environ.get("PAYLASIMLI_PASS") or "526526hsnHSN"
 PEAK_API_KEY = os.environ.get("PEAK_API_KEY", "").strip()
 
-# ==========================================
-# SUPABASE BAĞLANTISI (Veritabanı ve Hata Bildirimi)
-# ==========================================
 SUPABASE_URL = os.environ.get("SUPABASE_FUNCTION_URL", "").strip()
 SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
 
 # ==========================================
-# GITHUB'DAN GELEN DİNAMİK DEĞERLER
+# DİNAMİK DEĞERLER
 # ==========================================
 APP_ID = os.environ.get("APP_ID", "1174180")
 PLATFORM = os.environ.get("PLATFORM", "steam").lower()
@@ -34,7 +31,6 @@ BASE_URL = "https://paylasimlihesap.com"
 TURNSTILE_SITEKEY = "0x4AAAAAACerp2EXb9B5yC55"
 
 def send_to_supabase(payload):
-    """Kodu veya hatayı Supabase'e gönderir."""
     if not SUPABASE_URL or not SUPABASE_KEY:
         print("⚠️ Supabase URL veya Key eksik.")
         return
@@ -46,7 +42,6 @@ def send_to_supabase(payload):
         print(f"❌ Supabase hatası: {e}")
 
 def get_peak_token():
-    """Peak API ile Turnstile token'ı alır."""
     if not PEAK_API_KEY:
         return None
     try:
@@ -63,16 +58,13 @@ def get_peak_token():
 
 def main():
     print(f"🚀 İşlem Başladı | Oyun: {APP_ID} | Platform: {PLATFORM.upper()}")
-
-    # 1. Token Al
+    
     token = get_peak_token()
     if not token:
-        hata = "Turnstile token alınamadı."
-        print(f"❌ {hata}")
-        send_to_supabase({"urun_id": URUN_ID, "error": hata})
+        print("❌ Token alınamadı, çıkılıyor.")
+        send_to_supabase({"urun_id": URUN_ID, "error": "Turnstile token alınamadı."})
         exit(1)
 
-    # 2. Selenium Başlat
     print("🌐 Selenium Chrome başlatılıyor...")
     opts = Options()
     opts.add_argument("--headless=new")
@@ -122,7 +114,7 @@ def main():
         print("✅ Giriş başarılı! Kodu çekiyor...")
         time.sleep(2)
 
-        # 3. Platforma Göre Endpoint Seç ve İstek At
+        # Platforma göre endpoint seçimi
         if PLATFORM == "steam":
             endpoint = f"/api/library/{APP_ID}/code"
         elif PLATFORM == "rockstar":
@@ -153,7 +145,6 @@ def main():
 
         print(f"Kod Yanıtı: {code_data}")
 
-        # 4. Sonuç Kontrolü ve Siteye İletim
         if code_data and code_data.get("code"):
             print(f"🎉 KOD ALINDI: {code_data.get('code')}")
             send_to_supabase({
@@ -166,7 +157,6 @@ def main():
         else:
             hata = code_data.get("message", "Kod alınamadı.")
             print(f"❌ {hata}")
-            # HATA BİLDİRİMİ (Lovable'ın istediği kısım)
             send_to_supabase({"urun_id": URUN_ID, "error": hata})
             exit(1)
 
