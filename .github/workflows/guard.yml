@@ -1,17 +1,19 @@
-name: Paylasimli Hesap Guard Kodu
+name: Get Guard Code
 
 on:
   workflow_dispatch:
     inputs:
       urun_id:
-        description: 'Site Urun ID'
-        required: true
+        description: 'Site Urun ID (Site veritabanindaki urun ID)'
+        required: false
+        default: '1'
       appid:
-        description: 'Steam / Oyun App ID'
-        required: true
+        description: 'Steam / Oyun App ID (Orn: GTA V icin 271590)'
+        required: false
+        default: '271590'
       platform:
-        description: 'Platform (steam / rockstar / ea / epic / ubisoft / microsoft)'
-        required: true
+        description: 'Platform'
+        required: false
         default: 'steam'
 
 jobs:
@@ -23,9 +25,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Gerekli paketleri yukle
-        run: pip install requests
-      - name: Kodu al ve Supabase ayarlar tablosuna yaz
+      - run: pip install requests
+      - name: Kodu al ve veritabanina yaz
         env:
           PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
           PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
