@@ -29,13 +29,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      # Chrome kurulumu (Selenium için)
+      
+      # Chrome tarayıcısını Selenium için kuruyoruz
       - uses: browser-actions/setup-chrome@latest
-      # Kütüphaneleri yükle
+      
+      # Gerekli kütüphaneleri kuruyoruz
       - run: python -m pip install requests selenium
+      
       - name: Paylaşımlı Hesap kodunu al ve Supabase'e yaz
         env:
-          # Secrets (Gizli Bilgiler)
+          # GitHub Secrets'tan gelen gizli bilgiler
           PAYLASIMLI_COOKIE: ${{ secrets.PAYLASIMLI_COOKIE }}
           PAYLASIMLI_USERNAME: ${{ secrets.PAYLASIMLI_USERNAME }}
           PAYLASIMLI_PASSWORD: ${{ secrets.PAYLASIMLI_PASSWORD }}
@@ -45,7 +48,8 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          # Inputs (Arayüzden gelen değerler)
+          
+          # Arayüzden (kutulardan) gelen değerler
           URUN_ID: ${{ inputs.urun_id }}
           APP_ID: ${{ inputs.appid }}
           PLATFORM: ${{ inputs.platform }}
