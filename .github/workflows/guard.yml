@@ -20,23 +20,28 @@ jobs:
   fetch_code:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Repoyu Cek
+        uses: actions/checkout@v4
+
+      - name: Python 3.11 Kur
+        uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      
-      # Kütüphaneleri requirements.txt dosyasından oku
+
       - name: Kutuphaneleri Yukle
         run: pip install -r requirements.txt
-      
-      - name: Kodu al ve siteye gönder
+
+      - name: Kodu al ve siteye gonder
         env:
           PAYLASIMLI_COOKIE: ${{ secrets.PAYLASIMLI_COOKIE }}
           PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
           PAYLASIMLI_USER: ${{ secrets.PAYLASIMLI_USER }}
           PAYLASIMLI_PASS: ${{ secrets.PAYLASIMLI_PASS }}
-          SUPABASE_FUNCTION_URL: "https://dcmqudwbotykavwfoemj.supabase.co/functions/v1/webhook-al"
+          SITE_WEBHOOK_URL: "https://steam-site-6.lovable.app/api/public/webhook-al"
+          WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
+          SUPABASE_FUNCTION_URL: ${{ secrets.SUPABASE_FUNCTION_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           URUN_ID: ${{ github.event.inputs.urun_id || '12' }}
           APP_ID: ${{ github.event.inputs.appid || '1174180' }}
