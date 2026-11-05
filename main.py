@@ -94,28 +94,51 @@ def kod_iste(cookie):
         veri = {"message": r2.text[:200]}
     return ("ok" if r2.ok else "hata"), veri
 
-# ================= TURNSTILE + SELENIUM =================
+# ================= TURNSTILE + SELENIUM (DUZELTILDI) =================
 def turnstile_coz() -> str | None:
     if not PEAK_API_KEY:
         print("PEAK_API_KEY eksik.", file=sys.stderr)
         return None
+    
+    peak_url = "https://api.peak.fo"
     try:
-        r = requests.post(
-            "https://api.peak.fo/solve",
+        # ONCE GOREV OLUSTUR (createTask) - Peak API'nin resmi formati
+        olustur = requests.post(
+            f"{peak_url}/createTask",
             headers={"X-API-Key": PEAK_API_KEY, "Content-Type": "application/json"},
             json={
-                "task_type": "turnstiletask",
-                "url": f"{SITE}/",
-                "sitekey": TURNSTILE_SITEKEY,
-                "proxy": ""
+                "clientKey": PEAK_API_KEY,
+                "task": {
+                    "type": "TurnstileTaskProxyless",
+                    "websiteURL": f"{SITE}/",
+                    "websiteKey": TURNSTILE_SITEKEY
+                }
             },
-            timeout=60,
-        )
-        data = r.json()
-        if data.get("success"):
-            return data.get("data")
-        else:
-            print(f"Peak API basarisiz: {data.get('error')}", file=sys.stderr)
+            timeout=30,
+        ).json()
+
+        task_id = olustur.get("taskId")
+        if not task_id:
+            print(f"Peak API gorev olusturamadi: {olustur}", file=sys.stderr)
+            return None
+
+        # SONRA SONUCU BEKLE (getTaskResult)
+        for _ in range(30):
+            time.sleep(2)
+            sonuc = requests.post(
+                f"{peak_url}/getTaskResult",
+                headers={"X-API-Key": PEAK_API_KEY, "Content-Type": "application/json"},
+                json={"clientKey": PEAK_API_KEY, "taskId": task_id},
+                timeout=30,
+            ).json()
+            
+            if sonuc.get("status") == "ready":
+                return (sonuc.get("solution") or {}).get("token")
+            elif sonuc.get("status") not in ("processing", "idle"):
+                print(f"Peak API basarisiz: {sonuc}", file=sys.stderr)
+                return None
+
+        print("Peak API zaman asimi.", file=sys.stderr)
     except Exception as e:
         print(f"Peak API Hatasi: {e}", file=sys.stderr)
     return None
@@ -140,6 +163,7 @@ def selenium_giris(kullanici, sifre):
             print("Turnstile token alinamadi.", file=sys.stderr)
             return None
             
+        # Formu doldur ve token'i enjekte et
         d.execute_script("""
             let u = document.querySelector('input[name="username"]') || document.querySelector('input[type="text"]');
             if(u) { u.value = arguments[0]; u.dispatchEvent(new Event('input', { bubbles: true })); }
@@ -149,6 +173,7 @@ def selenium_giris(kullanici, sifre):
             if(t) t.value = arguments[2];
         """, kullanici, sifre, token)
         
+        # Giris butonuna bas
         d.execute_script("""
             let btn = document.querySelector('button[type="submit"], form button');
             if(btn) btn.click();
