@@ -1,4 +1,4 @@
-"""Paylasimli Hesap guard kod botu (Peak API + Selenium + Coklu Hesap)."""
+"""Paylasimli Hesap guard kod botu (Peak API + Selenium + Etiket ile Coklu Hesap)."""
 import json
 import os
 import re
@@ -15,8 +15,10 @@ API = f"{SITE}/api"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
 
-SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
-SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
+# Basindaki ve sonundaki bosluklari temizle (strip)
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+
 URUN_ID = int(os.environ.get("URUN_ID", "0"))
 APP_ID = os.environ.get("APP_ID", "").strip()
 PLATFORM = (os.environ.get("PLATFORM") or "steam").strip()
@@ -35,7 +37,14 @@ def simdi():
 
 # ================= SUPABASE =================
 def sb_get(tablo, sorgu):
-    r = requests.get(f"{SUPABASE_URL}/rest/v1/{tablo}?{sorgu}", headers=SB, timeout=20)
+    # Sorgu URL'sini olustururken hata olmamasi icin encode ediyoruz
+    url = f"{SUPABASE_URL}/rest/v1/{tablo}?{sorgu}"
+    r = requests.get(url, headers=SB, timeout=20)
+    
+    # Eger hata alirsak loglara detayli yazdir
+    if not r.ok:
+        print(f"Supabase GET Hatasi: HTTP {r.status_code} - {r.text}", file=sys.stderr)
+        
     r.raise_for_status()
     return r.json()
 
@@ -49,19 +58,13 @@ def sb_ayar_yaz(anahtar, deger):
     r.raise_for_status()
 
 def hesap_getir():
-    # Veritabanindaki 'etiket' sutununda "hesap 1" yaziyorsa onu bulur.
-    # Bosluk karakteri (space) URL'de hataya yol acmasin diye urllib ile encode ediyoruz.
-    hedef_etiket = f"hesap {HESAP_NO}"
+    # Senin istedigin gibi "hesap_1" formatinda arama yapiyoruz
+    hedef_etiket = f"hesap_{HESAP_NO}"
     etiket_encoded = urllib.parse.quote(hedef_etiket)
     
     sorgu = f"etiket=eq.{etiket_encoded}&select=id,kullanici,sifre,cookie"
     satirlar = sb_get("paylasimli_hesaplar", sorgu)
     
-    if not satirlar:
-        # Eger "hesap 1" olarak bulunamazsa (örn. sadece "1" yazdiysa), rakamla aramayi dener
-        sorgu_rakam = f"etiket=eq.{HESAP_NO}&select=id,kullanici,sifre,cookie"
-        satirlar = sb_get("paylasimli_hesaplar", sorgu_rakam)
-        
     return satirlar[0] if satirlar else None
 
 def hesap_cookie_kaydet(hesap_id, cookie):
@@ -210,7 +213,7 @@ def hak_doldu_mesaji(usage, api_mesaji):
 def main():
     hesap = hesap_getir()
     if not hesap:
-        return hata_yaz(f"Veritabaninda 'hesap {HESAP_NO}' etiketli hesap bulunamadi.")
+        return hata_yaz(f"Veritabaninda 'hesap_{HESAP_NO}' etiketli hesap bulunamadi.")
         
     cookie = (os.environ.get(f"PAYLASIMLI_COOKIE_{HESAP_NO}") or "").strip() or hesap.get("cookie") or ""
 
