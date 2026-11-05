@@ -13,9 +13,11 @@ API = f"{SITE}/api"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
 
+# SENIN BULDUGUN SITEKEY
+TURNSTILE_SITEKEY = "0x4AAAAAACerp2EXb9B5yC55" 
+
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
 SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
-
 URUN_ID = int(os.environ.get("URUN_ID", "0"))
 APP_ID = os.environ.get("APP_ID", "").strip()
 PLATFORM = (os.environ.get("PLATFORM") or "steam").strip()
@@ -92,18 +94,19 @@ def kod_iste(cookie):
     return ("ok" if r2.ok else "hata"), veri
 
 # ================= TURNSTILE + SELENIUM =================
-def turnstile_coz(sitekey: str) -> str | None:
+def turnstile_coz() -> str | None:
     if not PEAK_API_KEY:
         print("PEAK_API_KEY eksik.", file=sys.stderr)
         return None
     try:
+        # Senin buldugun sitekey kullaniliyor
         r = requests.post(
             "https://api.peak.fo/solve",
             headers={"X-API-Key": PEAK_API_KEY, "Content-Type": "application/json"},
             json={
                 "task_type": "turnstiletask",
                 "url": f"{SITE}/",
-                "sitekey": sitekey,
+                "sitekey": TURNSTILE_SITEKEY,
                 "proxy": ""
             },
             timeout=60,
@@ -132,19 +135,13 @@ def selenium_giris(kullanici, sifre):
         d.get(SITE)
         time.sleep(4)
         
-        # Sitekey'i bul
-        sitekey = d.execute_script("const el = document.querySelector('[data-sitekey]'); return el ? el.getAttribute('data-sitekey') : null;")
-        if not sitekey:
-            print("Turnstile sitekey bulunamadi.", file=sys.stderr)
-            return None
-            
-        # Token al
-        token = turnstile_coz(sitekey)
+        # Token al (sitekey artik dogrudan fonksiyonun icinde)
+        token = turnstile_coz()
         if not token:
             print("Turnstile token alinamadi.", file=sys.stderr)
             return None
             
-        # Formu doldur
+        # Formu doldur ve token'i enjekte et
         d.execute_script("""
             let u = document.querySelector('input[name="username"]') || document.querySelector('input[type="text"]');
             if(u) { u.value = arguments[0]; u.dispatchEvent(new Event('input', { bubbles: true })); }
@@ -160,10 +157,8 @@ def selenium_giris(kullanici, sifre):
             if(btn) btn.click();
         """)
         
-        # Giris isleminin bitmesini bekle
         time.sleep(8)
         
-        # Yeni cerezleri al
         cookies = d.get_cookies()
         if not cookies:
             return None
