@@ -19,7 +19,7 @@ SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
 URUN_ID = int(os.environ.get("URUN_ID", "0"))
 APP_ID = os.environ.get("APP_ID", "").strip()
 PLATFORM = (os.environ.get("PLATFORM") or "steam").strip()
-HESAP_NO = int(os.environ.get("HESAP_NO") or "1") # Gelen hesap numarasi
+HESAP_NO = int(os.environ.get("HESAP_NO") or "1")
 PEAK_API_KEY = os.environ.get("PEAK_API_KEY", "").strip()
 
 SB = {
@@ -50,13 +50,11 @@ def sb_ayar_yaz(anahtar, deger):
     r.raise_for_status()
 
 def hesap_getir():
-    # Veritabanindan HESAP_NO'ya gore hesabi ceker
     sorgu = f"hesap_no=eq.{HESAP_NO}&select=id,kullanici,sifre,cookie"
     satirlar = sb_get("paylasimli_hesaplar", sorgu)
     return satirlar[0] if satirlar else None
 
 def hesap_cookie_kaydet(hesap_id, cookie):
-    # Yeni cerezi o hesabin satirina kaydeder
     requests.patch(
         f"{SUPABASE_URL}/rest/v1/paylasimli_hesaplar?id=eq.{hesap_id}",
         headers=SB, data=json.dumps({"cookie": cookie}), timeout=20,
@@ -96,6 +94,7 @@ def kod_iste(cookie):
 # ================= TURNSTILE + SELENIUM =================
 def turnstile_coz(sitekey: str) -> str | None:
     if not PEAK_API_KEY:
+        print("PEAK_API_KEY eksik.", file=sys.stderr)
         return None
     try:
         r = requests.post(
@@ -112,6 +111,8 @@ def turnstile_coz(sitekey: str) -> str | None:
         data = r.json()
         if data.get("success"):
             return data.get("data")
+        else:
+            print(f"Peak API basarisiz: {data.get('error')}", file=sys.stderr)
     except Exception as e:
         print(f"Peak API Hatasi: {e}", file=sys.stderr)
     return None
@@ -131,26 +132,45 @@ def selenium_giris(kullanici, sifre):
         d.get(SITE)
         time.sleep(4)
         
+        # Sitekey'i bul
         sitekey = d.execute_script("const el = document.querySelector('[data-sitekey]'); return el ? el.getAttribute('data-sitekey') : null;")
         if not sitekey:
+            print("Turnstile sitekey bulunamadi.", file=sys.stderr)
             return None
             
+        # Token al
         token = turnstile_coz(sitekey)
         if not token:
+            print("Turnstile token alinamadi.", file=sys.stderr)
             return None
             
-        d.execute_script("let el = document.querySelector('[name=\"cf-turnstile-response\"]'); if (!el) { el = document.createElement('input'); el.type = 'hidden'; el.name = 'cf-turnstile-response'; document.body.appendChild(el); } el.value = arguments[0];", token)
+        # Formu doldur
+        d.execute_script("""
+            let u = document.querySelector('input[name="username"]') || document.querySelector('input[type="text"]');
+            if(u) { u.value = arguments[0]; u.dispatchEvent(new Event('input', { bubbles: true })); }
+            let p = document.querySelector('input[name="password"]') || document.querySelector('input[type="password"]');
+            if(p) { p.value = arguments[1]; p.dispatchEvent(new Event('input', { bubbles: true })); }
+            let t = document.querySelector('[name="cf-turnstile-response"]');
+            if(t) t.value = arguments[2];
+        """, kullanici, sifre, token)
         
-        w = WebDriverWait(d, 15)
-        k = w.until(EC.presence_of_element_located((By.CSS_SELECTOR, "input[name=username], input[type=text]")))
-        k.clear(); k.send_keys(kullanici)
-        s = d.find_element(By.CSS_SELECTOR, "input[type=password]")
-        s.clear(); s.send_keys(sifre)
+        # Giris butonuna bas
+        d.execute_script("""
+            let btn = document.querySelector('button[type="submit"], form button');
+            if(btn) btn.click();
+        """)
         
-        d.find_element(By.CSS_SELECTOR, "button[type=submit], form button").click()
+        # Giris isleminin bitmesini bekle
         time.sleep(8)
         
-        return "; ".join(f"{c['name']}={c['value']}" for c in d.get_cookies())
+        # Yeni cerezleri al
+        cookies = d.get_cookies()
+        if not cookies:
+            return None
+        return "; ".join(f"{c['name']}={c['value']}" for c in cookies)
+    except Exception as e:
+        print(f"Selenium Hatasi: {e}", file=sys.stderr)
+        return None
     finally:
         d.quit()
 
@@ -198,18 +218,12 @@ def main():
     if not hesap:
         return hata_yaz(f"Veritabaninda Hesap No: {HESAP_NO} olan hesap bulunamadi.")
         
-    # 1. ADIM: Once GitHub Secrets'taki o hesaba ait cerezi kullan
-    # Ornek: PAYLASIMLI_COOKIE_1, PAYLASIMLI_COOKIE_2
     cookie = (os.environ.get(f"PAYLASIMLI_COOKIE_{HESAP_NO}") or "").strip()
-    
-    # 2. ADIM: Eger GitHub Secrets'ta yoksa Supabase veritabanindaki cerezi kullan
     if not cookie:
         cookie = hesap.get("cookie") or ""
 
-    # 3. ADIM: Cerez ile kodu cekmeyi dene (Hizli Yol)
     durum, veri = ("olu", None) if not cookie else kod_iste(cookie)
 
-    # 4. ADIM: Cerez olduyse Selenium ile giris yap (Yavas Yol)
     if durum == "olu":
         if not hesap.get("kullanici") or not hesap.get("sifre"):
             return hata_yaz(f"Hesap{HESAP_NO} cerezi gecersiz ve giris bilgisi yok.")
@@ -222,7 +236,6 @@ def main():
         if not cookie:
             return hata_yaz("Selenium ile giris yapilamadi (Cerez alinamadi).")
             
-        # Yeni cerezi veritabanina kaydet
         hesap_cookie_kaydet(hesap["id"], cookie)
         durum, veri = kod_iste(cookie)
         if durum == "olu":
