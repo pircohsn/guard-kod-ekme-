@@ -1,10 +1,9 @@
-"""Paylasimli Hesap guard kod botu (Hiz Odakli)."""
+"""Paylasimli Hesap guard kod botu (Hesap_No destekli, Peak API + Selenium)."""
 import json
 import os
 import re
 import sys
 import time
-import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -51,9 +50,8 @@ def sb_ayar_yaz(anahtar, deger):
     r.raise_for_status()
 
 def hesap_getir():
-    hedef_etiket = f"hesap_{HESAP_NO}"
-    etiket_encoded = urllib.parse.quote(hedef_etiket)
-    sorgu = f"etiket=eq.{etiket_encoded}&select=id,kullanici,sifre,cookie"
+    # Artik 'etiket' yerine 'hesap_no' sutununa gore arama yapiyoruz
+    sorgu = f"hesap_no=eq.{HESAP_NO}&select=id,kullanici,sifre,cookie"
     satirlar = sb_get("paylasimli_hesaplar", sorgu)
     return satirlar[0] if satirlar else None
 
@@ -102,7 +100,12 @@ def turnstile_coz(sitekey: str) -> str | None:
         r = requests.post(
             "https://api.peak.fo/solve",
             headers={"X-API-Key": PEAK_API_KEY, "Content-Type": "application/json"},
-            json={"task_type": "turnstiletask", "url": f"{SITE}/", "sitekey": sitekey, "proxy": ""},
+            json={
+                "task_type": "turnstiletask",
+                "url": f"{SITE}/",
+                "sitekey": sitekey,
+                "proxy": ""
+            },
             timeout=60,
         )
         data = r.json()
@@ -192,17 +195,14 @@ def hak_doldu_mesaji(usage, api_mesaji):
 def main():
     hesap = hesap_getir()
     if not hesap:
-        return hata_yaz(f"Veritabaninda 'hesap_{HESAP_NO}' etiketli hesap bulunamadi.")
+        return hata_yaz(f"Veritabaninda Hesap No: {HESAP_NO} olan hesap bulunamadi.")
         
-    # 1. Once GitHub Secrets'taki cerezi dene
     cookie = (os.environ.get(f"PAYLASIMLI_COOKIE_{HESAP_NO}") or "").strip()
-    # Eger orada yoksa Supabase'deki cerezi kullan
     if not cookie:
         cookie = hesap.get("cookie") or ""
 
     durum, veri = ("olu", None) if not cookie else kod_iste(cookie)
 
-    # 2. Cerez olduyse Selenium ile giris yap
     if durum == "olu":
         if not hesap.get("kullanici") or not hesap.get("sifre"):
             return hata_yaz(f"Hesap{HESAP_NO} cerezi gecersiz ve giris bilgisi yok.")
