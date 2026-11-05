@@ -1,4 +1,4 @@
-"""Paylasimli Hesap guard kod botu (Hesap_No destekli, Peak API + Selenium)."""
+"""Paylasimli Hesap guard kod botu (Hesap_No destekli, hız odaklı)."""
 import json
 import os
 import re
@@ -50,7 +50,7 @@ def sb_ayar_yaz(anahtar, deger):
     r.raise_for_status()
 
 def hesap_getir():
-    # Artik 'etiket' yerine 'hesap_no' sutununa gore arama yapiyoruz
+    # hesap_no sutununa gore arama yapiyoruz
     sorgu = f"hesap_no=eq.{HESAP_NO}&select=id,kullanici,sifre,cookie"
     satirlar = sb_get("paylasimli_hesaplar", sorgu)
     return satirlar[0] if satirlar else None
@@ -197,9 +197,8 @@ def main():
     if not hesap:
         return hata_yaz(f"Veritabaninda Hesap No: {HESAP_NO} olan hesap bulunamadi.")
         
-    cookie = (os.environ.get(f"PAYLASIMLI_COOKIE_{HESAP_NO}") or "").strip()
-    if not cookie:
-        cookie = hesap.get("cookie") or ""
+    # Eger veritabaninda cookie varsa onu kullan, yoksa GitHub Secrets'a bak
+    cookie = hesap.get("cookie") or (os.environ.get(f"PAYLASIMLI_COOKIE_{HESAP_NO}") or "").strip()
 
     durum, veri = ("olu", None) if not cookie else kod_iste(cookie)
 
