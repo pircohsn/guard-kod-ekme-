@@ -1,57 +1,52 @@
-name: Paylasimli Guard Kod
+name: Get Guard Code
 
 on:
   workflow_dispatch:
     inputs:
       urun_id:
-        description: "Ürün ID"
+        description: "Site Ürün ID"
         required: true
+        type: string
       appid:
-        description: "Oyun App ID"
+        description: "Paylaşımlı Hesap App ID"
         required: true
+        type: string
       platform:
-        description: "Platform (steam, rockstar, ...)"
-        required: false
+        description: "Platform"
+        required: true
+        type: string
         default: "steam"
       hesap_no:
-        description: "Hesap numarası (1, 2, 3...)"
-        required: false
+        description: "Hesap Numarası (1, 2, 3...)"
+        required: true
+        type: string
         default: "1"
 
-concurrency:
-  group: guard-hesap-${{ github.event.inputs.hesap_no }}
-  cancel-in-progress: false
+permissions:
+  contents: read
 
 jobs:
-  kod:
+  fetch_code:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-
-      - name: Chrome kur
-        uses: browser-actions/setup-chrome@v1
-        with:
-          chrome-version: stable
-          install-chromedriver: true
-
-      - name: Paketler
-        run: pip install requests selenium
-
-      - name: Kodu çek
+      - uses: browser-actions/setup-chrome@latest
+      - run: python -m pip install requests selenium
+      - name: Paylaşımlı Hesap kodunu al ve Supabase'e yaz
         env:
+          PAYLASIMLI_COOKIE: ${{ secrets.PAYLASIMLI_COOKIE }}
+          PAYLASIMLI_USERNAME: ${{ secrets.PAYLASIMLI_USERNAME }}
+          PAYLASIMLI_PASSWORD: ${{ secrets.PAYLASIMLI_PASSWORD }}
+          PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
+          PEAK_API_URL: ${{ vars.PEAK_API_URL }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          PAYLASIMLI_COOKIE_1: ${{ secrets.PAYLASIMLI_COOKIE_1 }}
-          PAYLASIMLI_COOKIE_2: ${{ secrets.PAYLASIMLI_COOKIE_2 }}
-          PAYLASIMLI_COOKIE_3: ${{ secrets.PAYLASIMLI_COOKIE_3 }}
-          PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
-          URUN_ID: ${{ github.event.inputs.urun_id }}
-          APP_ID: ${{ github.event.inputs.appid }}
-          PLATFORM: ${{ github.event.inputs.platform }}
-          HESAP_NO: ${{ github.event.inputs.hesap_no }}
+          URUN_ID: ${{ inputs.urun_id }}
+          APP_ID: ${{ inputs.appid }}
+          PLATFORM: ${{ inputs.platform }}
+          HESAP_NO: ${{ inputs.hesap_no }}  # BURASI EKLENDİ
         run: python main.py
