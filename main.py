@@ -1,3 +1,4 @@
+"""Paylasimli Hesap guard kod botu (Coklu Hesap + Coklu Cerez + Hiz Odakli)."""
 import json
 import os
 import re
@@ -14,10 +15,11 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
 SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+
 URUN_ID = int(os.environ.get("URUN_ID", "0"))
 APP_ID = os.environ.get("APP_ID", "").strip()
 PLATFORM = (os.environ.get("PLATFORM") or "steam").strip()
-HESAP_NO = int(os.environ.get("HESAP_NO") or "1") # BURASI EKLENDİ
+HESAP_NO = int(os.environ.get("HESAP_NO") or "1") # Gelen hesap numarasi
 PEAK_API_KEY = os.environ.get("PEAK_API_KEY", "").strip()
 
 SB = {
@@ -48,12 +50,13 @@ def sb_ayar_yaz(anahtar, deger):
     r.raise_for_status()
 
 def hesap_getir():
-    # Gelen hesap_noya gore dogru hesabi bulur
+    # Veritabanindan HESAP_NO'ya gore hesabi ceker
     sorgu = f"hesap_no=eq.{HESAP_NO}&select=id,kullanici,sifre,cookie"
     satirlar = sb_get("paylasimli_hesaplar", sorgu)
     return satirlar[0] if satirlar else None
 
 def hesap_cookie_kaydet(hesap_id, cookie):
+    # Yeni cerezi o hesabin satirina kaydeder
     requests.patch(
         f"{SUPABASE_URL}/rest/v1/paylasimli_hesaplar?id=eq.{hesap_id}",
         headers=SB, data=json.dumps({"cookie": cookie}), timeout=20,
@@ -195,12 +198,18 @@ def main():
     if not hesap:
         return hata_yaz(f"Veritabaninda Hesap No: {HESAP_NO} olan hesap bulunamadi.")
         
+    # 1. ADIM: Once GitHub Secrets'taki o hesaba ait cerezi kullan
+    # Ornek: PAYLASIMLI_COOKIE_1, PAYLASIMLI_COOKIE_2
     cookie = (os.environ.get(f"PAYLASIMLI_COOKIE_{HESAP_NO}") or "").strip()
+    
+    # 2. ADIM: Eger GitHub Secrets'ta yoksa Supabase veritabanindaki cerezi kullan
     if not cookie:
         cookie = hesap.get("cookie") or ""
 
+    # 3. ADIM: Cerez ile kodu cekmeyi dene (Hizli Yol)
     durum, veri = ("olu", None) if not cookie else kod_iste(cookie)
 
+    # 4. ADIM: Cerez olduyse Selenium ile giris yap (Yavas Yol)
     if durum == "olu":
         if not hesap.get("kullanici") or not hesap.get("sifre"):
             return hata_yaz(f"Hesap{HESAP_NO} cerezi gecersiz ve giris bilgisi yok.")
@@ -213,6 +222,7 @@ def main():
         if not cookie:
             return hata_yaz("Selenium ile giris yapilamadi (Cerez alinamadi).")
             
+        # Yeni cerezi veritabanina kaydet
         hesap_cookie_kaydet(hesap["id"], cookie)
         durum, veri = kod_iste(cookie)
         if durum == "olu":
