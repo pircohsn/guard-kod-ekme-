@@ -48,5 +48,5 @@ jobs:
           URUN_ID: ${{ inputs.urun_id }}
           APP_ID: ${{ inputs.appid }}
           PLATFORM: ${{ inputs.platform }}
-          HESAP_NO: ${{ inputs.hesap_no }}  # BURASI EKLENDİ
+          HESAP_NO: ${{ inputs.hesap_no }}
         run: python main.py
