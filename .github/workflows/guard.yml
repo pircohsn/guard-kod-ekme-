@@ -16,11 +16,6 @@ on:
         required: true
         type: string
         default: "steam"
-      hesap_no:
-        description: "Hesap Numarası (1, 2, 3...)"
-        required: true
-        type: string
-        default: "1"
 
 permissions:
   contents: read
@@ -48,5 +43,4 @@ jobs:
           URUN_ID: ${{ inputs.urun_id }}
           APP_ID: ${{ inputs.appid }}
           PLATFORM: ${{ inputs.platform }}
-          HESAP_NO: ${{ inputs.hesap_no }}
         run: python main.py
