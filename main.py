@@ -1,4 +1,4 @@
-"""Paylasimli Hesap guard kod botu (Peak API + Selenium + Etiket ile Coklu Hesap)."""
+"""Paylasimli Hesap guard kod botu (Hiz Odakli)."""
 import json
 import os
 import re
@@ -15,15 +15,12 @@ API = f"{SITE}/api"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
 
-# Basindaki ve sonundaki bosluklari temizle (strip)
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
 SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
-
 URUN_ID = int(os.environ.get("URUN_ID", "0"))
 APP_ID = os.environ.get("APP_ID", "").strip()
 PLATFORM = (os.environ.get("PLATFORM") or "steam").strip()
 HESAP_NO = int(os.environ.get("HESAP_NO") or "1")
-
 PEAK_API_KEY = os.environ.get("PEAK_API_KEY", "").strip()
 
 SB = {
@@ -37,14 +34,10 @@ def simdi():
 
 # ================= SUPABASE =================
 def sb_get(tablo, sorgu):
-    # Sorgu URL'sini olustururken hata olmamasi icin encode ediyoruz
     url = f"{SUPABASE_URL}/rest/v1/{tablo}?{sorgu}"
     r = requests.get(url, headers=SB, timeout=20)
-    
-    # Eger hata alirsak loglara detayli yazdir
     if not r.ok:
         print(f"Supabase GET Hatasi: HTTP {r.status_code} - {r.text}", file=sys.stderr)
-        
     r.raise_for_status()
     return r.json()
 
@@ -58,13 +51,10 @@ def sb_ayar_yaz(anahtar, deger):
     r.raise_for_status()
 
 def hesap_getir():
-    # Senin istedigin gibi "hesap_1" formatinda arama yapiyoruz
     hedef_etiket = f"hesap_{HESAP_NO}"
     etiket_encoded = urllib.parse.quote(hedef_etiket)
-    
     sorgu = f"etiket=eq.{etiket_encoded}&select=id,kullanici,sifre,cookie"
     satirlar = sb_get("paylasimli_hesaplar", sorgu)
-    
     return satirlar[0] if satirlar else None
 
 def hesap_cookie_kaydet(hesap_id, cookie):
@@ -107,30 +97,20 @@ def kod_iste(cookie):
 # ================= TURNSTILE + SELENIUM =================
 def turnstile_coz(sitekey: str) -> str | None:
     if not PEAK_API_KEY:
-        print("PEAK_API_KEY tanimli degil.", file=sys.stderr)
         return None
     try:
         r = requests.post(
             "https://api.peak.fo/solve",
             headers={"X-API-Key": PEAK_API_KEY, "Content-Type": "application/json"},
-            json={
-                "task_type": "turnstiletask",
-                "url": f"{SITE}/",
-                "sitekey": sitekey,
-                "proxy": ""
-            },
+            json={"task_type": "turnstiletask", "url": f"{SITE}/", "sitekey": sitekey, "proxy": ""},
             timeout=60,
         )
         data = r.json()
         if data.get("success"):
-            print("Peak API token basariyla alindi.")
             return data.get("data")
-        else:
-            print(f"Peak API basarisiz: {data.get('error')}", file=sys.stderr)
-            return None
     except Exception as e:
         print(f"Peak API Hatasi: {e}", file=sys.stderr)
-        return None
+    return None
 
 def selenium_giris(kullanici, sifre):
     from selenium import webdriver
@@ -149,7 +129,6 @@ def selenium_giris(kullanici, sifre):
         
         sitekey = d.execute_script("const el = document.querySelector('[data-sitekey]'); return el ? el.getAttribute('data-sitekey') : null;")
         if not sitekey:
-            print("Turnstile sitekey bulunamadi.", file=sys.stderr)
             return None
             
         token = turnstile_coz(sitekey)
@@ -215,10 +194,15 @@ def main():
     if not hesap:
         return hata_yaz(f"Veritabaninda 'hesap_{HESAP_NO}' etiketli hesap bulunamadi.")
         
-    cookie = (os.environ.get(f"PAYLASIMLI_COOKIE_{HESAP_NO}") or "").strip() or hesap.get("cookie") or ""
+    # 1. Once GitHub Secrets'taki cerezi dene
+    cookie = (os.environ.get(f"PAYLASIMLI_COOKIE_{HESAP_NO}") or "").strip()
+    # Eger orada yoksa Supabase'deki cerezi kullan
+    if not cookie:
+        cookie = hesap.get("cookie") or ""
 
     durum, veri = ("olu", None) if not cookie else kod_iste(cookie)
 
+    # 2. Cerez olduyse Selenium ile giris yap
     if durum == "olu":
         if not hesap.get("kullanici") or not hesap.get("sifre"):
             return hata_yaz(f"Hesap{HESAP_NO} cerezi gecersiz ve giris bilgisi yok.")
