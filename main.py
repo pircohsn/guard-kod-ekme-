@@ -1,9 +1,10 @@
-"""Paylasimli Hesap guard kod botu (Peak API + Selenium + Etiket ile Coklu Hesap)."""
+"""Paylasimli Hesap guard kod botu (Peak API + Selenium + Coklu Hesap)."""
 import json
 import os
 import re
 import sys
 import time
+import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -49,13 +50,17 @@ def sb_ayar_yaz(anahtar, deger):
 
 def hesap_getir():
     # Veritabanindaki 'etiket' sutununda "hesap 1" yaziyorsa onu bulur.
-    # Eger hesap_no direkt 1 gelirse etiket aramasi yapilir.
+    # Bosluk karakteri (space) URL'de hataya yol acmasin diye urllib ile encode ediyoruz.
     hedef_etiket = f"hesap {HESAP_NO}"
-    satirlar = sb_get("paylasimli_hesaplar", f"etiket=eq.{hedef_etiket}&select=id,kullanici,sifre,cookie")
+    etiket_encoded = urllib.parse.quote(hedef_etiket)
+    
+    sorgu = f"etiket=eq.{etiket_encoded}&select=id,kullanici,sifre,cookie"
+    satirlar = sb_get("paylasimli_hesaplar", sorgu)
     
     if not satirlar:
         # Eger "hesap 1" olarak bulunamazsa (örn. sadece "1" yazdiysa), rakamla aramayi dener
-        satirlar = sb_get("paylasimli_hesaplar", f"etiket=eq.{HESAP_NO}&select=id,kullanici,sifre,cookie")
+        sorgu_rakam = f"etiket=eq.{HESAP_NO}&select=id,kullanici,sifre,cookie"
+        satirlar = sb_get("paylasimli_hesaplar", sorgu_rakam)
         
     return satirlar[0] if satirlar else None
 
