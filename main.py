@@ -1,11 +1,9 @@
-"""Paylasimli Hesap guard kod botu (Hesap_No destekli, hız odaklı)."""
 import json
 import os
 import re
 import sys
 import time
 from datetime import datetime, timedelta, timezone
-
 import requests
 
 # ================= AYARLAR =================
@@ -19,7 +17,7 @@ SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
 URUN_ID = int(os.environ.get("URUN_ID", "0"))
 APP_ID = os.environ.get("APP_ID", "").strip()
 PLATFORM = (os.environ.get("PLATFORM") or "steam").strip()
-HESAP_NO = int(os.environ.get("HESAP_NO") or "1")
+HESAP_NO = int(os.environ.get("HESAP_NO") or "1") # BURASI EKLENDİ
 PEAK_API_KEY = os.environ.get("PEAK_API_KEY", "").strip()
 
 SB = {
@@ -50,7 +48,7 @@ def sb_ayar_yaz(anahtar, deger):
     r.raise_for_status()
 
 def hesap_getir():
-    # hesap_no sutununa gore arama yapiyoruz
+    # Gelen hesap_noya gore dogru hesabi bulur
     sorgu = f"hesap_no=eq.{HESAP_NO}&select=id,kullanici,sifre,cookie"
     satirlar = sb_get("paylasimli_hesaplar", sorgu)
     return satirlar[0] if satirlar else None
@@ -197,8 +195,9 @@ def main():
     if not hesap:
         return hata_yaz(f"Veritabaninda Hesap No: {HESAP_NO} olan hesap bulunamadi.")
         
-    # Eger veritabaninda cookie varsa onu kullan, yoksa GitHub Secrets'a bak
-    cookie = hesap.get("cookie") or (os.environ.get(f"PAYLASIMLI_COOKIE_{HESAP_NO}") or "").strip()
+    cookie = (os.environ.get(f"PAYLASIMLI_COOKIE_{HESAP_NO}") or "").strip()
+    if not cookie:
+        cookie = hesap.get("cookie") or ""
 
     durum, veri = ("olu", None) if not cookie else kod_iste(cookie)
 
