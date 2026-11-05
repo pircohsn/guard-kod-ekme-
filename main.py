@@ -1,4 +1,4 @@
-"""Paylasimli Hesap guard kod botu (Peak API + Selenium + Coklu Hesap)."""
+"""Paylasimli Hesap guard kod botu (Peak API + Selenium + Etiket ile Coklu Hesap)."""
 import json
 import os
 import re
@@ -48,7 +48,15 @@ def sb_ayar_yaz(anahtar, deger):
     r.raise_for_status()
 
 def hesap_getir():
-    satirlar = sb_get("paylasimli_hesaplar", f"hesap_no=eq.{HESAP_NO}&select=id,kullanici_adi,sifre,cookie")
+    # Veritabanindaki 'etiket' sutununda "hesap 1" yaziyorsa onu bulur.
+    # Eger hesap_no direkt 1 gelirse etiket aramasi yapilir.
+    hedef_etiket = f"hesap {HESAP_NO}"
+    satirlar = sb_get("paylasimli_hesaplar", f"etiket=eq.{hedef_etiket}&select=id,kullanici,sifre,cookie")
+    
+    if not satirlar:
+        # Eger "hesap 1" olarak bulunamazsa (örn. sadece "1" yazdiysa), rakamla aramayi dener
+        satirlar = sb_get("paylasimli_hesaplar", f"etiket=eq.{HESAP_NO}&select=id,kullanici,sifre,cookie")
+        
     return satirlar[0] if satirlar else None
 
 def hesap_cookie_kaydet(hesap_id, cookie):
@@ -94,7 +102,6 @@ def turnstile_coz(sitekey: str) -> str | None:
         print("PEAK_API_KEY tanimli degil.", file=sys.stderr)
         return None
     try:
-        # Peak API'ye resmi formatta istek at
         r = requests.post(
             "https://api.peak.fo/solve",
             headers={"X-API-Key": PEAK_API_KEY, "Content-Type": "application/json"},
@@ -102,7 +109,7 @@ def turnstile_coz(sitekey: str) -> str | None:
                 "task_type": "turnstiletask",
                 "url": f"{SITE}/",
                 "sitekey": sitekey,
-                "proxy": "" # Proxy zorunlu alan, boş gönderiyoruz
+                "proxy": ""
             },
             timeout=60,
         )
@@ -118,7 +125,6 @@ def turnstile_coz(sitekey: str) -> str | None:
         return None
 
 def selenium_giris(kullanici, sifre):
-    """Selenium ve Peak API ile giris yapar, cerezi dondurur."""
     from selenium import webdriver
     from selenium.webdriver.common.by import By
     from selenium.webdriver.support import expected_conditions as EC
@@ -130,36 +136,29 @@ def selenium_giris(kullanici, sifre):
         o.add_argument(a)
     d = webdriver.Chrome(options=o)
     try:
-        # 1. Ana sayfaya git (Turnstile icin)
         d.get(SITE)
         time.sleep(4)
         
-        # 2. Sayfadaki Turnstile sitekey'ini bul
         sitekey = d.execute_script("const el = document.querySelector('[data-sitekey]'); return el ? el.getAttribute('data-sitekey') : null;")
         if not sitekey:
             print("Turnstile sitekey bulunamadi.", file=sys.stderr)
             return None
             
-        # 3. Peak API ile token al
         token = turnstile_coz(sitekey)
         if not token:
             return None
             
-        # 4. Token'i forma enjekte et
         d.execute_script("let el = document.querySelector('[name=\"cf-turnstile-response\"]'); if (!el) { el = document.createElement('input'); el.type = 'hidden'; el.name = 'cf-turnstile-response'; document.body.appendChild(el); } el.value = arguments[0];", token)
         
-        # 5. Kullanici adi ve sifreyi doldur
         w = WebDriverWait(d, 15)
         k = w.until(EC.presence_of_element_located((By.CSS_SELECTOR, "input[name=username], input[type=text]")))
         k.clear(); k.send_keys(kullanici)
         s = d.find_element(By.CSS_SELECTOR, "input[type=password]")
         s.clear(); s.send_keys(sifre)
         
-        # 6. Giris butonuna tikla
         d.find_element(By.CSS_SELECTOR, "button[type=submit], form button").click()
         time.sleep(8)
         
-        # 7. Yeni cerezleri al
         return "; ".join(f"{c['name']}={c['value']}" for c in d.get_cookies())
     finally:
         d.quit()
@@ -197,7 +196,7 @@ def hak_doldu_mesaji(usage, api_mesaji):
         try:
             hedef = datetime.fromisoformat(str(usage["nextAt"]).replace("Z", "+00:00"))
             kalan = max(0, int((hedef - simdi()).total_seconds()))
-            return f"Kod hakkiniz doldu. Yeni kod icin kalan sure: {kalan // 3600} saat {(kalan % 3600) // 60} dakika."
+            return f"Kod hakkınız doldu. Yeni kod için kalan süre: {kalan // 3600} saat {(kalan % 3600) // 60} dakika."
         except ValueError:
             pass
     return "Kod hakkınız doldu."
@@ -205,16 +204,19 @@ def hak_doldu_mesaji(usage, api_mesaji):
 # ================= ANA AKIS =================
 def main():
     hesap = hesap_getir()
-    cookie = (os.environ.get(f"PAYLASIMLI_COOKIE_{HESAP_NO}") or "").strip() or (hesap or {}).get("cookie") or ""
+    if not hesap:
+        return hata_yaz(f"Veritabaninda 'hesap {HESAP_NO}' etiketli hesap bulunamadi.")
+        
+    cookie = (os.environ.get(f"PAYLASIMLI_COOKIE_{HESAP_NO}") or "").strip() or hesap.get("cookie") or ""
 
     durum, veri = ("olu", None) if not cookie else kod_iste(cookie)
 
     if durum == "olu":
-        if not hesap or not hesap.get("kullanici_adi") or not hesap.get("sifre"):
+        if not hesap.get("kullanici") or not hesap.get("sifre"):
             return hata_yaz(f"Hesap{HESAP_NO} cerezi gecersiz ve giris bilgisi yok.")
         print(f"Hesap{HESAP_NO} cerezi olu, Selenium ile giris yapiliyor...")
         try:
-            cookie = selenium_giris(hesap["kullanici_adi"], hesap["sifre"])
+            cookie = selenium_giris(hesap["kullanici"], hesap["sifre"])
         except Exception as e:
             return hata_yaz(f"Otomatik giris basarisiz: {type(e).__name__}")
             
