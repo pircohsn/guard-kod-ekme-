@@ -1,9 +1,10 @@
-"""Paylasimli Hesap guard kod botu (Coklu Hesap + Coklu Cerez + Hiz Odakli)."""
+"""Paylasimli Hesap guard kod botu (Hiz Odakli + Coklu Hesap)."""
 import json
 import os
 import re
 import sys
 import time
+import urllib.parse
 from datetime import datetime, timedelta, timezone
 import requests
 
@@ -99,7 +100,6 @@ def turnstile_coz() -> str | None:
         print("PEAK_API_KEY eksik.", file=sys.stderr)
         return None
     try:
-        # Senin buldugun sitekey kullaniliyor
         r = requests.post(
             "https://api.peak.fo/solve",
             headers={"X-API-Key": PEAK_API_KEY, "Content-Type": "application/json"},
@@ -135,13 +135,11 @@ def selenium_giris(kullanici, sifre):
         d.get(SITE)
         time.sleep(4)
         
-        # Token al (sitekey artik dogrudan fonksiyonun icinde)
         token = turnstile_coz()
         if not token:
             print("Turnstile token alinamadi.", file=sys.stderr)
             return None
             
-        # Formu doldur ve token'i enjekte et
         d.execute_script("""
             let u = document.querySelector('input[name="username"]') || document.querySelector('input[type="text"]');
             if(u) { u.value = arguments[0]; u.dispatchEvent(new Event('input', { bubbles: true })); }
@@ -151,7 +149,6 @@ def selenium_giris(kullanici, sifre):
             if(t) t.value = arguments[2];
         """, kullanici, sifre, token)
         
-        # Giris butonuna bas
         d.execute_script("""
             let btn = document.querySelector('button[type="submit"], form button');
             if(btn) btn.click();
