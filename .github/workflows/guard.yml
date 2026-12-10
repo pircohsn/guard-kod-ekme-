@@ -35,31 +35,34 @@ jobs:
         with:
           python-version: "3.11"
       - uses: browser-actions/setup-chrome@latest
-      - run: python -m pip install requests selenium
+      - run: python -m pip install requests selenium pyotp
       - name: Paylaşımlı Hesap kodunu al ve Supabase'e yaz
         env:
-          # Hesap 1 (Varsayılan veya eski tekli tanımlar)
+          # Hesap 1 (Varsayılan veya eski tekli secret tanımları)
           PAYLASIMLI_COOKIE_1: ${{ secrets.PAYLASIMLI_COOKIE_1 || secrets.PAYLASIMLI_COOKIE }}
           PAYLASIMLI_USERNAME_1: ${{ secrets.PAYLASIMLI_USERNAME_1 || secrets.PAYLASIMLI_USERNAME }}
           PAYLASIMLI_PASSWORD_1: ${{ secrets.PAYLASIMLI_PASSWORD_1 || secrets.PAYLASIMLI_PASSWORD }}
+        
 
           # Hesap 2
           PAYLASIMLI_COOKIE_2: ${{ secrets.PAYLASIMLI_COOKIE_2 }}
           PAYLASIMLI_USERNAME_2: ${{ secrets.PAYLASIMLI_USERNAME_2 }}
           PAYLASIMLI_PASSWORD_2: ${{ secrets.PAYLASIMLI_PASSWORD_2 }}
+          PAYLASIMLI_2FA_SECRET_2: ${{ secrets.PAYLASIMLI_2FA_SECRET_2 }}
 
-          # Hesap 3 (Gerektikçe çoğaltabilirsiniz)
+          # Hesap 3
           PAYLASIMLI_COOKIE_3: ${{ secrets.PAYLASIMLI_COOKIE_3 }}
           PAYLASIMLI_USERNAME_3: ${{ secrets.PAYLASIMLI_USERNAME_3 }}
           PAYLASIMLI_PASSWORD_3: ${{ secrets.PAYLASIMLI_PASSWORD_3 }}
+          PAYLASIMLI_2FA_SECRET_3: ${{ secrets.PAYLASIMLI_2FA_SECRET_3 }}
 
-          # Genel Ayarlar
+          # Genel Tanımlar
           PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
           PEAK_API_URL: ${{ vars.PEAK_API_URL }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY || secrets.SUPABASE_SERVICE_KEY }}
 
-          # İstek Parametreleri
+          # İşlem Parametreleri
           URUN_ID: ${{ inputs.urun_id }}
           APP_ID: ${{ inputs.appid }}
           PLATFORM: ${{ inputs.platform }}
