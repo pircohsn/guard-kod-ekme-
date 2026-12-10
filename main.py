@@ -1,9 +1,15 @@
 """Paylaşımlı Hesap'tan guard kodu alıp Supabase'e kaydeder.
-Çoklu hesap (PAYLASIMLI_COOKIE_1, PAYLASIMLI_COOKIE_2 ...) desteği içerir.
+Çoklu hesap (HESAP_NO = 1, 2, 3...) desteği ve hesap başına 2FA (TOTP) entegrasyonu içerir.
+Çerez geçersizse Selenium + PeakAPI ile Turnstile çözülür,
+o hesaba ait 2FA kodu otomatik üretilip girilir ve yeni çerez Supabase'e kaydedilir.
 """
 
+import base64
+import hashlib
+import hmac
 import os
 import re
+import struct
 import sys
 import time
 from datetime import datetime, timezone
@@ -18,8 +24,67 @@ USER_AGENT = (
 )
 
 
-def hesap_bilgilerini_al() -> tuple[str, str, str, str]:
-    """Seçilen hesap numarasına göre cookie, kullanıcı adı ve şifreyi döndürür."""
+# ---------------------------------------------------------------------------
+# 2FA (TOTP) Kod Üretimi (Yerel RFC 6238 + pyotp + 2fa.live Fallback)
+# ---------------------------------------------------------------------------
+
+def totp_kodu_uret(secret_key: str) -> str | None:
+    """Verilen 2FA Secret anahtarından anlık 6 haneli doğrulama kodunu üretir."""
+    if not secret_key:
+        return None
+
+    temiz_key = secret_key.strip().replace(" ", "").upper()
+
+    # 1. YÖNTEM: Saf Python Standart Kütüphane (0 gecikme, internetsiz)
+    try:
+        eksik_padding = len(temiz_key) % 8
+        temiz_key_pad = temiz_key + ("=" * (8 - eksik_padding) if eksik_padding != 0 else "")
+        anahtar_bytes = base64.b32decode(temiz_key_pad, casefold=True)
+        sayac = struct.pack(">Q", int(time.time()) // 30)
+        hmac_hash = hmac.new(anahtar_bytes, sayac, hashlib.sha1).digest()
+        ofset = hmac_hash[-1] & 0x0F
+        ikili = struct.unpack(">I", hmac_hash[ofset : ofset + 4])[0] & 0x7FFFFFFF
+        kod = str(ikili % 1000000).zfill(6)
+        print(f"2FA kodu yerel olarak üretildi: {kod}")
+        return kod
+    except Exception as e:
+        print(f"Yerel TOTP üretimi başarısız: {e}, pyotp deneniyor...", file=sys.stderr)
+
+    # 2. YÖNTEM: pyotp Kütüphanesi
+    try:
+        import pyotp
+        kod = pyotp.TOTP(temiz_key).now()
+        if kod:
+            print(f"2FA kodu pyotp ile üretildi: {kod}")
+            return kod
+    except Exception:
+        pass
+
+    # 3. YÖNTEM: 2fa.live API Fallback
+    try:
+        res = requests.get(
+            f"https://2fa.live/tok/{temiz_key}",
+            headers={"User-Agent": USER_AGENT},
+            timeout=10,
+        )
+        if res.ok:
+            data = res.json()
+            kod = data.get("token")
+            if kod:
+                print(f"2FA kodu 2fa.live üzerinden alındı: {kod}")
+                return str(kod)
+    except Exception as e:
+        print(f"2fa.live bağlantı hatası: {e}", file=sys.stderr)
+
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Çoklu Hesap Bilgilerini Okuma
+# ---------------------------------------------------------------------------
+
+def hesap_bilgilerini_al() -> tuple[str, str, str, str, str]:
+    """Seçilen hesap numarasına göre (1, 2, 3...) bilgileri döndürür."""
     hesap_no = os.environ.get("HESAP_NO", "1").strip() or "1"
 
     cookie = os.environ.get(f"PAYLASIMLI_COOKIE_{hesap_no}", "").strip()
@@ -34,12 +99,19 @@ def hesap_bilgilerini_al() -> tuple[str, str, str, str]:
     if not sifre and hesap_no == "1":
         sifre = os.environ.get("PAYLASIMLI_PASSWORD", "").strip()
 
-    return hesap_no, cookie, kullanici, sifre
+    iki_fa = os.environ.get(f"PAYLASIMLI_2FA_SECRET_{hesap_no}", "").strip()
+    if not iki_fa and hesap_no == "1":
+        iki_fa = os.environ.get("PAYLASIMLI_2FA_SECRET", "").strip()
+
+    return hesap_no, cookie, kullanici, sifre, iki_fa
 
 
 def supabase_yaz(urun_id: int, deger: dict) -> None:
     supabase_url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
-    service_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    service_key = (
+        os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+        or os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
+    )
     if not supabase_url or not service_key:
         raise RuntimeError("SUPABASE_URL veya SUPABASE_SERVICE_ROLE_KEY tanımlı değil.")
 
@@ -62,6 +134,41 @@ def supabase_yaz(urun_id: int, deger: dict) -> None:
     )
     if not response.ok:
         raise RuntimeError(f"Supabase kayıt isteği başarısız (HTTP {response.status_code}).")
+
+
+def supabase_cerez_kaydet(hesap_no: str, yeni_cookie: str) -> None:
+    """Yenilenen çerezi Supabase ayarlar tablosuna yazar."""
+    supabase_url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+    service_key = (
+        os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+        or os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
+    )
+    if not supabase_url or not service_key or not yeni_cookie:
+        return
+    try:
+        requests.post(
+            f"{supabase_url}/rest/v1/ayarlar",
+            params={"on_conflict": "anahtar"},
+            headers={
+                "apikey": service_key,
+                "Authorization": f"Bearer {service_key}",
+                "Content-Type": "application/json",
+                "Prefer": "resolution=merge-duplicates,return=minimal",
+            },
+            json=[
+                {
+                    "anahtar": f"paylasimli_cookie_{hesap_no}",
+                    "deger": {
+                        "cookie": yeni_cookie,
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    },
+                }
+            ],
+            timeout=15,
+        )
+        print(f"Hesap {hesap_no} yeni çerezi Supabase'e kaydedildi.")
+    except Exception as e:
+        print(f"Çerez Supabase'e kaydedilemedi: {e}", file=sys.stderr)
 
 
 def kullanim_al(veri: object) -> dict | None:
@@ -123,6 +230,10 @@ def hata_yaz(urun_id: int, mesaj: str) -> int:
     return 1
 
 
+# ---------------------------------------------------------------------------
+# Otomatik Çerez Yenileme: Selenium + Turnstile + 2FA
+# ---------------------------------------------------------------------------
+
 def turnstile_coz(sitekey: str) -> str | None:
     peak_key = os.environ.get("PEAK_API_KEY", "").strip()
     peak_url = os.environ.get("PEAK_API_URL", "https://api.peakapi.com").strip().rstrip("/")
@@ -161,7 +272,10 @@ def turnstile_coz(sitekey: str) -> str | None:
     return None
 
 
-def yeni_cerez_al(kullanici: str, sifre: str) -> str | None:
+def yeni_cerez_al(kullanici: str, sifre: str, iki_fa_secret: str, hesap_no: str) -> str | None:
+    """Selenium ile giriş yapar, Turnstile çözer. 2FA çıkarsa o hesaba ait
+    gizli anahtarla kodu anında üretip doğrular ve yeni çerezi döndürür.
+    """
     if not kullanici or not sifre:
         print("Kullanıcı adı veya şifre tanımlı değil.", file=sys.stderr)
         return None
@@ -173,6 +287,7 @@ def yeni_cerez_al(kullanici: str, sifre: str) -> str | None:
         from selenium.webdriver.support import expected_conditions as EC
         from selenium.webdriver.support.ui import WebDriverWait
     except ImportError:
+        print("Selenium kütüphanesi eksik.", file=sys.stderr)
         return None
 
     secenekler = Options()
@@ -191,10 +306,12 @@ def yeni_cerez_al(kullanici: str, sifre: str) -> str | None:
             "return el ? el.getAttribute('data-sitekey') : null;"
         )
         if not sitekey:
+            print("Turnstile sitekey bulunamadı.", file=sys.stderr)
             return None
 
         token = turnstile_coz(sitekey)
         if not token:
+            print("Turnstile çözülemedi.", file=sys.stderr)
             return None
 
         surucu.execute_script(
@@ -207,15 +324,29 @@ def yeni_cerez_al(kullanici: str, sifre: str) -> str | None:
             "el.value = arguments[0];",
             token,
         )
+
         bekle = WebDriverWait(surucu, 15)
         kullanici_alani = bekle.until(
             EC.presence_of_element_located((By.CSS_SELECTOR, 'input[name="username"], input[type="text"]'))
         )
         sifre_alani = surucu.find_element(By.CSS_SELECTOR, 'input[name="password"], input[type="password"]')
+
         kullanici_alani.clear()
         kullanici_alani.send_keys(kullanici)
         sifre_alani.clear()
         sifre_alani.send_keys(sifre)
+
+        totp_kodu = totp_kodu_uret(iki_fa_secret) if iki_fa_secret else None
+
+        login_payload = {
+            "username": kullanici,
+            "password": sifre,
+            "remember": True,
+            "turnstile": token,
+        }
+        if totp_kodu:
+            login_payload["code"] = totp_kodu
+            login_payload["two_factor_code"] = totp_kodu
 
         giris = requests.post(
             f"{BASE_URL}/api/auth/login",
@@ -225,21 +356,50 @@ def yeni_cerez_al(kullanici: str, sifre: str) -> str | None:
                 "Origin": BASE_URL,
                 "Referer": f"{BASE_URL}/giris",
             },
-            json={"username": kullanici, "password": sifre, "remember": True, "turnstile": token},
+            json=login_payload,
             timeout=30,
             allow_redirects=False,
         )
-        if not giris.ok:
-            return None
+
+        # Tarayıcı formunu gönder ve 2FA kutusunu bekle
+        try:
+            submit_btn = surucu.find_element(By.CSS_SELECTOR, 'button[type="submit"], input[type="submit"]')
+            submit_btn.click()
+            time.sleep(2)
+
+            iki_fa_kutusu = surucu.find_elements(
+                By.CSS_SELECTOR,
+                'input[name="code"], input[name="two_factor"], input[name="otp"], input[type="tel"]',
+            )
+            if iki_fa_kutusu and iki_fa_kutusu[0].is_displayed():
+                print(f"Hesap {hesap_no} için 2FA ekranı belirdi, kod giriliyor...")
+                if not totp_kodu and iki_fa_secret:
+                    totp_kodu = totp_kodu_uret(iki_fa_secret)
+                if totp_kodu:
+                    iki_fa_kutusu[0].clear()
+                    iki_fa_kutusu[0].send_keys(totp_kodu)
+                    time.sleep(0.5)
+                    onay_btn = surucu.find_elements(By.CSS_SELECTOR, 'button[type="submit"]')
+                    if onay_btn:
+                        onay_btn[0].click()
+                    time.sleep(3)
+        except Exception as e:
+            print(f"Tarayıcı form adımı: {e}", file=sys.stderr)
 
         parcalar: dict[str, str] = {}
-        for c in giris.cookies:
-            parcalar[c.name] = c.value
+        if giris.ok:
+            for c in giris.cookies:
+                parcalar[c.name] = c.value
         for c in surucu.get_cookies():
             parcalar.setdefault(c["name"], c["value"])
+
         if not parcalar:
             return None
-        return "; ".join(f"{k}={v}" for k, v in parcalar.items())
+
+        yeni_cookie = "; ".join(f"{k}={v}" for k, v in parcalar.items())
+        supabase_cerez_kaydet(hesap_no, yeni_cookie)
+        return yeni_cookie
+
     except Exception as error:
         print(f"Çerez yenileme hatası: {error}", file=sys.stderr)
         return None
@@ -247,6 +407,10 @@ def yeni_cerez_al(kullanici: str, sifre: str) -> str | None:
         if surucu is not None:
             surucu.quit()
 
+
+# ---------------------------------------------------------------------------
+# Oturum ve Kod İsteme
+# ---------------------------------------------------------------------------
 
 def oturum_olustur(cookie: str) -> requests.Session:
     session = requests.Session()
@@ -283,6 +447,10 @@ def kod_iste(session: requests.Session, app_id: str) -> requests.Response:
     )
 
 
+# ---------------------------------------------------------------------------
+# Ana Akış
+# ---------------------------------------------------------------------------
+
 def main() -> int:
     try:
         urun_id = int(os.environ.get("URUN_ID", "").strip())
@@ -292,8 +460,8 @@ def main() -> int:
     app_id = os.environ.get("APP_ID", "").strip()
     platform = os.environ.get("PLATFORM", "steam").strip().lower()
 
-    hesap_no, cookie, kullanici, sifre = hesap_bilgilerini_al()
-    print(f"Hesap {hesap_no} üzerinden kod isteniyor...")
+    hesap_no, cookie, kullanici, sifre, iki_fa_secret = hesap_bilgilerini_al()
+    print(f"Hesap {hesap_no} üzerinden istek başlatılıyor...")
 
     if urun_id <= 0 or not app_id or platform not in PLATFORMLAR:
         return hata_yaz(urun_id, "Ürün, AppID veya platform bilgisi geçersiz.")
@@ -303,13 +471,14 @@ def main() -> int:
     try:
         response = kod_iste(session, app_id) if session else None
 
+        # Çerez geçersiz veya boşsa otomatik 2FA + Turnstile ile yenile
         if response is None or response.status_code in (401, 403):
-            print(f"Hesap {hesap_no} çerezi geçersiz, otomatik yenileme deneniyor...", file=sys.stderr)
-            yeni_cookie = yeni_cerez_al(kullanici, sifre)
+            print(f"Hesap {hesap_no} çerezi geçersiz, 2FA destekli otomatik yenileme başlatılıyor...", file=sys.stderr)
+            yeni_cookie = yeni_cerez_al(kullanici, sifre, iki_fa_secret, hesap_no)
             if not yeni_cookie:
                 return hata_yaz(
                     urun_id,
-                    f"Hesap {hesap_no} oturumu yenilenemedi. PAYLASIMLI_COOKIE_{hesap_no} ve giriş bilgilerini kontrol edin.",
+                    f"Hesap {hesap_no} oturumu yenilenemedi. Bilgileri ve 2FA secret anahtarını kontrol edin.",
                 )
             session = oturum_olustur(yeni_cookie)
             response = kod_iste(session, app_id)
@@ -337,13 +506,14 @@ def main() -> int:
         if usage:
             kayit["usage"] = usage
         supabase_yaz(urun_id, kayit)
+
     except requests.RequestException:
         return hata_yaz(urun_id, "Bağlantı hatası oluştu.")
     except RuntimeError as error:
         print(str(error), file=sys.stderr)
         return 1
 
-    print(f"Hesap {hesap_no} guard kodu Supabase'e kaydedildi.")
+    print(f"Hesap {hesap_no} guard kodu başarıyla Supabase'e kaydedildi.")
     return 0
 
 
