@@ -17,7 +17,7 @@ on:
         type: string
         default: "steam"
       hesap_no:
-        description: "Paylaşımlı Hesap Numarası (1, 2, 3...)"
+        description: "Paylaşımlı Hesap No (paylasimli_hesaplar.hesap_no)"
         required: false
         type: string
         default: "1"
@@ -34,35 +34,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - uses: browser-actions/setup-chrome@latest
-      - run: python -m pip install requests selenium pyotp
+      - run: python -m pip install requests pyotp
       - name: Paylaşımlı Hesap kodunu al ve Supabase'e yaz
         env:
-          # Hesap 1 (Varsayılan veya eski tekli secret tanımları)
-          PAYLASIMLI_COOKIE_1: ${{ secrets.PAYLASIMLI_COOKIE_1 || secrets.PAYLASIMLI_COOKIE }}
-          PAYLASIMLI_USERNAME_1: ${{ secrets.PAYLASIMLI_USERNAME_1 || secrets.PAYLASIMLI_USERNAME }}
-          PAYLASIMLI_PASSWORD_1: ${{ secrets.PAYLASIMLI_PASSWORD_1 || secrets.PAYLASIMLI_PASSWORD }}
-        
-
-          # Hesap 2
-          PAYLASIMLI_COOKIE_2: ${{ secrets.PAYLASIMLI_COOKIE_2 }}
-          PAYLASIMLI_USERNAME_2: ${{ secrets.PAYLASIMLI_USERNAME_2 }}
-          PAYLASIMLI_PASSWORD_2: ${{ secrets.PAYLASIMLI_PASSWORD_2 }}
-          PAYLASIMLI_2FA_SECRET_2: ${{ secrets.PAYLASIMLI_2FA_SECRET_2 }}
-
-          # Hesap 3
-          PAYLASIMLI_COOKIE_3: ${{ secrets.PAYLASIMLI_COOKIE_3 }}
-          PAYLASIMLI_USERNAME_3: ${{ secrets.PAYLASIMLI_USERNAME_3 }}
-          PAYLASIMLI_PASSWORD_3: ${{ secrets.PAYLASIMLI_PASSWORD_3 }}
-          PAYLASIMLI_2FA_SECRET_3: ${{ secrets.PAYLASIMLI_2FA_SECRET_3 }}
-
-          # Genel Tanımlar
           PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
-          PEAK_API_URL: ${{ vars.PEAK_API_URL }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY || secrets.SUPABASE_SERVICE_KEY }}
-
-          # İşlem Parametreleri
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           URUN_ID: ${{ inputs.urun_id }}
           APP_ID: ${{ inputs.appid }}
           PLATFORM: ${{ inputs.platform }}
