@@ -28,7 +28,7 @@ permissions:
 jobs:
   fetch_code:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -37,11 +37,12 @@ jobs:
       - run: python -m pip install requests pyotp
       - name: Paylaşımlı Hesap kodunu al ve Supabase'e yaz
         env:
-          PEAK_API_KEY: ${{ secrets.PEAK_API_KEY }}
+          PEAK_FLOW: kod
+          PEAK_API_KEY: ${{ secrets.PEAK_API_KEY_KOD }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           URUN_ID: ${{ inputs.urun_id }}
           APP_ID: ${{ inputs.appid }}
           PLATFORM: ${{ inputs.platform }}
           HESAP_NO: ${{ inputs.hesap_no }}
-        run: python main.py
+        run: python actions/kod/main.py
