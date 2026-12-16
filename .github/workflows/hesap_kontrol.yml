@@ -1,0 +1,34 @@
+name: Paylaşımlı Hesap Denetimi
+
+on:
+  schedule:
+    - cron: '*/15 * * * *' # PANEL_SCHEDULE
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Manuel ve zamanlı çalıştırma aynı hesapları eşzamanlı değiştirmesin.
+concurrency:
+  group: paylasimli-hesap-denetimi
+  cancel-in-progress: false
+
+jobs:
+  hesap-kontrol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Bağımlılıkları yükle
+        run: python -m pip install 'requests>=2.32.4,<3'
+      - name: Ağsız denetim testlerini çalıştır
+        run: python actions/hesap/main.py --self-test
+      - name: Aktif hesapları sırayla denetle
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          PEAK_API_KEY_HESAP: ${{ secrets.PEAK_API_KEY_HESAP }}
+        run: python actions/hesap/main.py ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
