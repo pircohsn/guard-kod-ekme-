@@ -2,7 +2,7 @@ name: Paylaşımlı Hesap Denetimi
 
 on:
   schedule:
-    - cron: '*/15 * * * *' # PANEL_SCHEDULE
+    - cron: '*/30 * * * *' # PANEL_SCHEDULE
   workflow_dispatch:
 
 permissions:
