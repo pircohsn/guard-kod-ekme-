@@ -2,14 +2,14 @@ name: Storematik Hesap Denetimi
 
 on:
   schedule:
-    - cron: '*/20 * * * *'
+    - cron: '*/30 * * * *'
   workflow_dispatch:
 
 jobs:
   denetim:
     runs-on: ubuntu-latest
     steps:
-      - name: Storematik Denetimini Calistir
+      - name: Storematik Denetimini Baslat
         run: |
           curl -s -f -X POST "https://steam-site-7.lovable.app/api/public/jobs/storematik-denetim" \
             -H "Authorization: Bearer ${{ secrets.LOVABLE_CRON_SECRET }}" \
