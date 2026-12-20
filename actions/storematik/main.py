@@ -130,17 +130,8 @@ def linked_products(db, number):
         offset += 500
     products = []
     for start in range(0, len(ids), 100):
-        products.extend(db.call('GET', 'urunler', {'select': 'id,ad,aktif', 'site_id': 'eq.storematik', 'id': 'in.(%s)' % ','.join(map(str, ids[start:start+100]))}))
+        products.extend(db.call('GET', 'urunler', {'select': 'id,ad', 'site_id': 'eq.storematik', 'id': 'in.(%s)' % ','.join(map(str, ids[start:start+100]))}))
     return products
-
-
-def set_products_active(db, product_ids, active):
-    ids = sorted({int(product_id) for product_id in product_ids})
-    for start in range(0, len(ids), 100):
-        db.call('PATCH', 'urunler', {
-            'site_id': 'eq.storematik',
-            'id': 'in.(%s)' % ','.join(map(str, ids[start:start + 100])),
-        }, {'aktif': active})
 
 
 def notify(db, account, value, products):
@@ -179,8 +170,6 @@ def persist(db, account, state, source):
     value = health(previous, state, number)
     db.save('smdenetim:%s' % number, value)
     products = linked_products(db, number) if state == 'giris_hatasi' else []
-    if products:
-        db.call('PATCH', 'urunler', {'site_id': 'eq.storematik', 'id': 'in.(%s)' % ','.join(str(p['id']) for p in products)}, {'aktif': False})
     journal = db.setting(JOURNAL) or []
     row = {'id': str(uuid.uuid4()), 'hesap_no': number, 'durum': state, 'kontrol_at': value['kontrol_at'], 'hata_mesaji': value['detay'], 'kaynak': source}
     db.save(JOURNAL, [row] + journal[:99])
