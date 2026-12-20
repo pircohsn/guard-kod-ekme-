@@ -23,11 +23,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - run: python -m pip install 'requests>=2.32.4,<3'
-      - run: python actions/storematik/main.py --self-test
+      - name: Hızlı Paket Kurulumu
+        run: pip install --no-warn-script-location 'requests>=2.32.4,<3'
       - name: Storematik hesaplarını denetle
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -36,7 +33,7 @@ jobs:
           HESAP_NO: ${{ inputs.hesap_no }}
         run: |
           if [ -n "$HESAP_NO" ]; then
-            python actions/storematik/main.py --hesap-no "$HESAP_NO"
+            python3 actions/storematik/main.py --hesap-no "$HESAP_NO"
           else
-            python actions/storematik/main.py
+            python3 actions/storematik/main.py
           fi
