@@ -51,7 +51,12 @@ def check(account):
                 csrf = re.search(r'name=[\"\']csrf-token[\"\'][^>]*content=[\"\']([^\"\']+)', page.text, re.I)
             if not csrf:
                 return 'gecici_hata'
-            result = session.post(BASE + 'giris-yap', data={'login': account['kullanici'], 'password': account['sifre'], '_token': csrf.group(1)}, headers={'Origin': BASE.rstrip('/'), 'Referer': page.url}, timeout=25)
+            result = session.post(
+                BASE + 'giris-yap',
+                data={'login': account['kullanici'], 'password': account['sifre'], '_token': csrf.group(1)},
+                headers={'Origin': BASE.rstrip('/'), 'Referer': page.url},
+                timeout=25,
+            )
             state = classify(result.status_code, result.text, result.url)
             if state != 'gecici_hata' or result.status_code != 200:
                 return state
@@ -65,15 +70,29 @@ def check(account):
 
 class DB:
     def __init__(self):
-        self.base = os.environ['SUPABASE_URL'].rstrip('/') + '/rest/v1/'
+        url = os.environ.get('SUPABASE_URL', '').strip().rstrip('/')
+        secret = os.environ.get('SUPABASE_SERVICE_ROLE_KEY', '').strip()
+        if not url or not secret:
+            raise RuntimeError('SUPABASE_URL veya SUPABASE_SERVICE_ROLE_KEY eksik.')
+        self.base = url + '/rest/v1/'
         self.session = requests.Session()
-        secret = os.environ['SUPABASE_SERVICE_ROLE_KEY']
-        self.session.headers.update({'apikey': secret, 'Authorization': 'Bearer ' + secret, 'Content-Type': 'application/json'})
+        headers = {'apikey': secret, 'Content-Type': 'application/json'}
+        if not secret.startswith('sb_'):
+            headers['Authorization'] = 'Bearer ' + secret
+        self.session.headers.update(headers)
 
     def call(self, method, table, params=None, data=None):
-        response = self.session.request(method, self.base + table, params=params, json=data, headers={'Prefer': 'resolution=merge-duplicates,return=representation'}, timeout=30)
+        response = self.session.request(
+            method,
+            self.base + table,
+            params=params,
+            json=data,
+            headers={'Prefer': 'resolution=merge-duplicates,return=representation'},
+            timeout=30,
+        )
         if not response.ok:
-            raise RuntimeError('Veritabanı işlemi başarısız (HTTP %s)' % response.status_code)
+            detay = response.text[:200] if response.text else ''
+            raise RuntimeError('Veritabanı işlemi başarısız (HTTP %s): %s' % (response.status_code, detay))
         return response.json() if response.content else []
 
     def setting(self, key):
@@ -153,13 +172,12 @@ def notify(db, account, value, products):
 
 def persist(db, account, state, source):
     number = int(account['hesap_no'])
-    # Do not apply an obsolete result if an admin changed credentials during the check.
     fresh = next((a for a in db.accounts() if int(a['hesap_no']) == number), None)
     if not fresh or any(fresh.get(k) != account.get(k) for k in ('kullanici', 'sifre')):
         raise RuntimeError('Test sırasında hesap değişti; tekrar deneyin.')
     previous = db.setting('smdenetim:%s' % number)
     value = health(previous, state, number)
-    db.save('smdenetim:%s' % number, value)  # Existing centralized sale/compensation lock.
+    db.save('smdenetim:%s' % number, value)
     products = linked_products(db, number) if state == 'giris_hatasi' else []
     if products:
         db.call('PATCH', 'urunler', {'site_id': 'eq.storematik', 'id': 'in.(%s)' % ','.join(str(p['id']) for p in products)}, {'aktif': False})
@@ -181,7 +199,7 @@ def run(args):
         if args.hesap_no:
             accounts = [a for a in accounts if int(a['hesap_no']) == args.hesap_no]
             if not accounts:
-                raise RuntimeError('Hesap bulunamadı.')
+                raise RuntimeError('Hesap bulunamadı: Hesap %s' % args.hesap_no)
         else:
             interval = int(db.setting('storematik_kontrol_dakika') or 30)
             last = db.setting('smdenetim_son') or {}
@@ -199,13 +217,20 @@ def run(args):
         if not args.hesap_no:
             db.save('smdenetim_son', {'kontrol_at': now()})
         db.save(key, {'durum': 'tamamlandi', 'sonuclar': results})
-    except Exception:
-        db.save(key, {'durum': 'hata', 'sonuclar': results, 'hata': 'Denetim tamamlanamadı; GitHub ve bağlantı ayarlarını kontrol edin.'})
-        raise RuntimeError('Denetim tamamlanamadı; gizli bağlantı bilgileri loglanmadı.') from None
+    except Exception as err:
+        hata_mesaji = str(err)[:200]
+        try:
+            db.save(key, {'durum': 'hata', 'sonuclar': results, 'hata': hata_mesaji})
+        except Exception:
+            pass
+        raise
     finally:
-        lock = db.setting('smgithub:kuyruk')
-        if lock and lock.get('request_id') == request_id:
-            db.call('PATCH', 'ayarlar', {'anahtar': 'eq.smgithub:kuyruk', 'deger': 'eq.' + json.dumps(lock, separators=(',', ':'))}, {'deger': dict(lock, bitis=0)})
+        try:
+            lock = db.setting('smgithub:kuyruk')
+            if lock and lock.get('request_id') == request_id:
+                db.call('PATCH', 'ayarlar', {'anahtar': 'eq.smgithub:kuyruk', 'deger': 'eq.' + json.dumps(lock, separators=(',', ':'))}, {'deger': dict(lock, bitis=0)})
+        except Exception:
+            pass
 
 
 def self_test():
@@ -239,6 +264,6 @@ if __name__ == '__main__':
         sys.exit(self_test())
     try:
         run(args)
-    except Exception:
-        print('Storematik denetimi tamamlanamadı. Gizli ayarları ve veritabanı izinlerini kontrol edin.', file=sys.stderr)
+    except Exception as err:
+        print('Storematik denetimi tamamlanamadı: %s' % err, file=sys.stderr)
         sys.exit(1)
