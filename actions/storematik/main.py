@@ -173,7 +173,7 @@ def persist(db, account, state, source):
     journal = db.setting(JOURNAL) or []
     row = {'id': str(uuid.uuid4()), 'hesap_no': number, 'durum': state, 'kontrol_at': value['kontrol_at'], 'hata_mesaji': value['detay'], 'kaynak': source}
     db.save(JOURNAL, [row] + journal[:99])
-    notification = notify(db, number, value, products) if state == 'giris_hatasi' else 'gerekmiyor'
+    notification = notify(db, account, value, products) if state == 'giris_hatasi' else 'gerekmiyor'
     return dict(value, bildirim=notification)
 
 
@@ -197,9 +197,13 @@ def run(args):
                 return
         db.save(key, {'durum': 'calisiyor', 'sonuclar': []})
         for index, account in enumerate(accounts):
-            state = check(account)
-            results.append(persist(db, account, state, source))
-            print('Hesap %s: %s' % (account['hesap_no'], state))
+            state = 'gecici_hata'
+            try:
+                state = check(account)
+                results.append(persist(db, account, state, source))
+                print('Hesap %s: %s' % (account['hesap_no'], state))
+            except Exception as acc_err:
+                print('Hesap %s kaydedilirken hata: %s' % (account.get('hesap_no'), acc_err))
             db.save(key, {'durum': 'calisiyor', 'sonuclar': results})
             if index + 1 < len(accounts):
                 time.sleep(30 if state == 'gecici_hata' else 15)
@@ -226,7 +230,7 @@ def self_test():
     import unittest
     class Tests(unittest.TestCase):
         def test_success(self):
-            self.assertEqual(classify(200, '<a href="/cikis-yap">Çıkış</a>', BASE+'oyunlarim'), 'ok')
+            self.assertEqual(classify(200, '<a href=\"/cikis-yap\">Çıkış</a>', BASE+'oyunlarim'), 'ok')
         def test_password(self):
             self.assertEqual(classify(200, 'Girdiğin bilgiler hatalı.', BASE), 'giris_hatasi')
         def test_waf(self):
