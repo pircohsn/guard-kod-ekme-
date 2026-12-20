@@ -2,7 +2,7 @@ name: Paylaşımlı Hesap Denetimi
 
 on:
   schedule:
-    - cron: '*/15 * * * *' # PANEL_SCHEDULE
+    - cron: '*/30 * * * *' # PANEL_SCHEDULE
   workflow_dispatch:
 
 permissions:
@@ -30,5 +30,6 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          
           PEAK_API_KEY_HESAP: ${{ secrets.PEAK_API_KEY_HESAP }}
         run: python actions/hesap/main.py ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
