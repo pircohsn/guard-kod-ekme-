@@ -1,0 +1,42 @@
+name: Storematik Hesap Denetimi
+on:
+  workflow_dispatch:
+    inputs:
+      hesap_no:
+        description: 'Tek hesap numarası; boşsa tüm hesaplar'
+        required: false
+        default: ''
+        type: string
+      request_id:
+        description: 'Panel istek kimliği; elle çalıştırmada boş bırakılabilir'
+        required: false
+        default: ''
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: storematik-hesap-denetimi
+  cancel-in-progress: false
+jobs:
+  denetim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'requests>=2.32.4,<3'
+      - run: python actions/storematik/main.py --self-test
+      - name: Storematik hesaplarını denetle
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          HESAP_NO: ${{ inputs.hesap_no }}
+        run: |
+          if [ -n "$HESAP_NO" ]; then
+            python actions/storematik/main.py --hesap-no "$HESAP_NO"
+          else
+            python actions/storematik/main.py
+          fi
